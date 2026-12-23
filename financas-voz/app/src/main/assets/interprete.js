@@ -270,6 +270,15 @@
     return acharCategoria(n, tipo) || acharCategoria(n, tipo === 'receita' ? 'despesa' : 'receita') || maiuscula(limpo) || null;
   }
 
+  // Nome da pessoa, falado ("Maria da Silva") ou soletrado ("R A Y", "erre a ípsilon").
+  const LETRAS = { be: 'b', ce: 'c', de: 'd', efe: 'f', ge: 'g', aga: 'h', jota: 'j', ka: 'k', ca: 'k', ele: 'l', eme: 'm', ene: 'n', pe: 'p', que: 'q', erre: 'r', esse: 's', te: 't', ve: 'v', dablio: 'w', xis: 'x', ipsilon: 'y', ze: 'z' };
+  function lerNome(s) {
+    const ws = String(s).replace(/[^\p{L}'\- ]/gu, ' ').split(/\s+/).filter(Boolean);
+    const ls = ws.map(w => { const k = norm(w); return k.length === 1 ? w : LETRAS[k]; });
+    const nome = ws.length > 1 && ls.every(Boolean) && ws.some(w => w.length === 1) ? ls.join('') : ws.join(' ');
+    return nome.toLowerCase().split(' ').map((w, i) => i && /^(de|da|do|das|dos|e)$/.test(w) ? w : maiuscula(w)).join(' ').slice(0, 40).trim() || null;
+  }
+
   const alvoDe = s => {
     const t = numerizar(s), n = norm(t);
     if (/\bultim[oa]\b/.test(n)) return { ultimo: true };
@@ -294,6 +303,10 @@
     hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
     const t = numerizar(texto), n = norm(t).replace(/[.!?]+$/, '');
     let m;
+    if (/^(apag|exclu|remov)\w* (o )?meu nome$/.test(n)) return { acao: 'nome', nome: null, apagar: true };
+    if (/^qual (e )?(o )?meu nome$/.test(n)) return { acao: 'consulta', que: 'nome' };
+    if ((m = norm(texto).match(/^(?:oi |ola )?(?:o )?(?:meu nome(?: e|:)?|eu me chamo|me chamo|(?:pode )?me cham(?:e|a|ar)(?: de)?|(?:mud|troc|corrig|alter)\w* (?:o )?meu nome (?:para|pra))\s+/)))
+      return { acao: 'nome', nome: lerNome(texto.slice(m[0].length).replace(/^é\s+/i, '')) };
     if (!n) return { acao: 'nada' };
     if (/^(cancelar?|para|parar|nada|deixa|esquece)$/.test(n)) return { acao: 'nada' };
     if (/^(desfaz|desfazer|desfaca|desfaz isso|voltar atras)\b/.test(n)) return { acao: 'desfazer' };
@@ -347,6 +360,6 @@
     return { acao: 'lancar', lanc: l };
   }
 
-  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, limpar, maiuscula, iso, deIso, somaMes, diaNoMes, MESES };
+  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, lerNome, limpar, maiuscula, iso, deIso, somaMes, diaNoMes, MESES };
   if (typeof module !== 'undefined') module.exports = API; else raiz.Interprete = API;
 })(this);

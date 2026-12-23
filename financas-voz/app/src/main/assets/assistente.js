@@ -4,12 +4,12 @@
   const I = typeof module !== 'undefined' ? require('./interprete.js') : raiz.Interprete;
   const { norm, iso } = I;
   const brl = c => (c < 0 ? '-' : '') + 'R$ ' + (Math.abs(c) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const NOVO = () => ({ versao: 1, seq: 1, base: 0, lancamentos: [], fixas: [], limites: {} });
+  const NOVO = () => ({ versao: 1, seq: 1, base: 0, lancamentos: [], fixas: [], limites: {}, nome: '' });
 
   function valido(d) {
     const data = x => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x);
     const cat = x => typeof x.categoria === 'string' && typeof x.descricao === 'string' && (x.tipo === 'receita' || x.tipo === 'despesa') && Number.isInteger(x.valor) && x.valor > 0;
-    return !!d && d.versao === 1 && Number.isInteger(d.seq) && Number.isInteger(d.base) && Array.isArray(d.lancamentos) && Array.isArray(d.fixas) &&
+    return !!d && d.versao === 1 && (d.nome === undefined || typeof d.nome === 'string') && Number.isInteger(d.seq) && Number.isInteger(d.base) && Array.isArray(d.lancamentos) && Array.isArray(d.fixas) &&
       !!d.limites && typeof d.limites === 'object' && Object.values(d.limites).every(Number.isInteger) &&
       d.lancamentos.every(l => l && cat(l) && data(l.data) && typeof l.pago === 'boolean' && Number.isInteger(l.id)) &&
       d.fixas.every(f => f && cat(f) && Number.isInteger(f.dia) && /^\d{4}-\d\d$/.test(f.proximo));
@@ -99,6 +99,9 @@
       if (p.desfaz) this.hist.pop(); else { this.hist.push(antes); if (this.hist.length > 20) this.hist.shift(); }
       return this.r(p.feito, { gravou: true });
     }
+    proporNome(nome) {
+      return this.propor({ tipo: 'nome', nome, titulo: 'Seu nome', resumo: 'Vou chamar você de ' + nome, feito: 'Prazer, ' + nome + '!', fazer: () => { this.d.nome = nome; } });
+    }
     descartar() { this.pend = null; return this.r('Descartado. Nada foi gravado.'); }
 
     achar(alvo, lista) {
@@ -134,6 +137,10 @@
       if (SIM.test(n)) {
         if (p.duplo) { p.duplo = false; return this.r('Isso apaga todos os dados. Tem certeza? Diga sim para apagar.', { ouvir: true }); }
         return this.executar(p);
+      }
+      if (p.tipo === 'nome') {
+        const novo = I.lerNome(texto.replace(/^(não|nao)[, ]+/i, '').replace(/^(o )?(meu )?nome é\s+/i, '').replace(/^(é|foi|soletrando|me chame de|me chamo)\s+/i, ''));
+        if (novo) return this.proporNome(novo);
       }
       if (p.tipo !== 'lancar') return this.r('Não entendi. Diga sim para confirmar ou não para cancelar.', { ouvir: true });
       if (/^(gastei|paguei|comprei|recebi|ganhei)\b/.test(n)) {
@@ -175,6 +182,9 @@
         case 'nada': return this.r('Tudo bem.');
         case 'tela': return this.r(c.tela === 'ajuda' ? 'Veja alguns exemplos do que você pode falar.' : 'Pronto.', { tela: c.tela });
         case 'restaurar': return this.r('Escolha o arquivo da cópia de segurança.', { restaurar: true });
+        case 'nome':
+          if (c.apagar) return this.propor({ titulo: 'Apagar nome', resumo: 'Apagar o seu nome do aplicativo', feito: 'Nome apagado.', fazer: () => { d.nome = ''; } });
+          return c.nome ? this.proporNome(c.nome) : this.r('Não entendi o nome. Diga, por exemplo: meu nome é Maria.');
         case 'lancar': return this.proporLanc(c.lanc);
         case 'desfazer': {
           if (!this.hist.length) return this.r('Não há nada para desfazer desde que o aplicativo foi aberto.');
@@ -199,7 +209,7 @@
         case 'apagarLimite':
           if (!(c.categoria in d.limites)) return this.r('Não achei esse limite.');
           return this.propor({ titulo: 'Apagar limite', resumo: 'Apagar o limite de ' + c.categoria, feito: 'Limite apagado.', fazer: () => { delete d.limites[c.categoria]; } });
-        case 'apagarTudo': return this.propor({ titulo: 'Apagar tudo', duplo: true, resumo: 'Apagar todos os ' + d.lancamentos.length + ' lançamentos, limites e contas fixas', feito: 'Tudo apagado.', fazer: () => { this.d = NOVO(); } });
+        case 'apagarTudo': return this.propor({ titulo: 'Apagar tudo', duplo: true, resumo: 'Apagar todos os ' + d.lancamentos.length + ' lançamentos, limites e contas fixas', feito: 'Tudo apagado.', fazer: () => { this.d = Object.assign(NOVO(), { nome: d.nome || '' }); } });
         case 'limite':
           if (!c.valor || !c.categoria) return this.r('Diga o valor e a categoria, como: limite de oitocentos reais para mercado.');
           return this.propor({ titulo: 'Limite mensal', resumo: 'Limite de ' + brl(c.valor) + ' por mês para ' + c.categoria, feito: 'Limite gravado.', fazer: () => { d.limites[c.categoria] = c.valor; } });
@@ -233,6 +243,7 @@
     }
 
     consulta(c) {
+      if (c.que === 'nome') return this.r(this.d.nome ? 'Seu nome é ' + this.d.nome + '.' : 'Ainda não sei seu nome. Diga: meu nome é, e o seu nome.');
       if (c.que === 'saldo') return this.r('Seu saldo é ' + brl(this.saldo()) + '.', { tela: 'inicio' });
       if (c.que === 'contas') {
         const h = this.hoje, h30 = iso(new Date(h.getFullYear(), h.getMonth(), h.getDate() + 30));

@@ -2,19 +2,26 @@ package br.com.financasvoz;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.SystemClock;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.util.AtomicFile;
+import android.view.Gravity;
+import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -22,7 +29,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -41,7 +51,14 @@ public class MainActivity extends Activity {
     private static final int PEDE_MICROFONE = 1, EXPORTA = 2, IMPORTA = 3;
     private static final int LIMITE_ARQUIVO = 20 * 1024 * 1024;
 
+    private static final long TOLERANCIA_MS = 30_000; // sair por menos que isso não pede a digital de novo
+
     private WebView web;
+    private LinearLayout trava;
+    private TextView avisoTrava;
+    private boolean bloqueado, pedindo, pedirAoVoltar;
+    private long saiuEm;
+    private String copiaEmEspera;
     private SpeechRecognizer ouvido;
     private TextToSpeech voz;
     private boolean vozPronta, vozFalhou;
@@ -57,6 +74,9 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.fundo));
         raiz.addView(web);
+        criarTrava(raiz);
+        bloquear();
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false); // esconde os valores na lista de apps recentes
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             raiz.setOnApplyWindowInsetsListener((v, i) -> {
@@ -120,8 +140,116 @@ public class MainActivity extends Activity {
         return JSONObject.quote(s).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
     }
 
+    // ---------- trava por digital ----------
+    private void criarTrava(FrameLayout raiz) {
+        float dp = getResources().getDisplayMetrics().density;
+        int m = Math.round(24 * dp);
+        trava = new LinearLayout(this);
+        trava.setOrientation(LinearLayout.VERTICAL);
+        trava.setGravity(Gravity.CENTER);
+        trava.setPadding(m, m, m, m);
+        trava.setBackgroundColor(getColor(R.color.fundo));
+        trava.setClickable(true);
+        TextView titulo = new TextView(this);
+        titulo.setText("Finanças por Voz");
+        titulo.setTextSize(26);
+        titulo.setTextColor(getColor(R.color.tinta));
+        titulo.setGravity(Gravity.CENTER);
+        avisoTrava = new TextView(this);
+        avisoTrava.setTextSize(17);
+        avisoTrava.setTextColor(getColor(R.color.tinta));
+        avisoTrava.setGravity(Gravity.CENTER);
+        avisoTrava.setPadding(0, m / 2, 0, m);
+        Button b = new Button(this);
+        b.setText("Desbloquear");
+        b.setAllCaps(false);
+        b.setTextSize(18);
+        b.setOnClickListener(v -> pedirDigital());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        trava.addView(titulo);
+        trava.addView(avisoTrava);
+        trava.addView(b, lp);
+        raiz.addView(trava);
+    }
+
+    private void bloquear() {
+        if (bloqueado) return;
+        bloqueado = true;
+        pedirAoVoltar = true;
+        soltarOuvido();
+        calar();
+        avisoTrava.setText("Use sua digital para abrir.");
+        trava.setVisibility(View.VISIBLE);
+        if (web != null) web.setVisibility(View.INVISIBLE);
+    }
+
+    private void liberar() {
+        bloqueado = false;
+        trava.setVisibility(View.GONE);
+        if (web != null) web.setVisibility(View.VISIBLE);
+        if (copiaEmEspera != null) {
+            String c = copiaEmEspera;
+            copiaEmEspera = null;
+            js(c);
+        }
+    }
+
+    private void pedirDigital() {
+        if (!bloqueado || pedindo) return;
+        pedirAoVoltar = false;
+        KeyguardManager k = getSystemService(KeyguardManager.class);
+        if (k == null || !k.isDeviceSecure()) {
+            // Sem bloqueio de tela não existe digital para conferir; barrar deixaria a pessoa sem acesso aos próprios dados.
+            liberar();
+            js("Voz.aviso('Seu celular está sem bloqueio de tela, então o aplicativo abriu sem proteção. Cadastre um PIN e sua digital nas Configurações.')");
+            return;
+        }
+        BiometricPrompt.Builder p = new BiometricPrompt.Builder(this)
+                .setTitle("Finanças por Voz")
+                .setSubtitle("Use sua digital ou a senha do celular")
+                .setConfirmationRequired(false);
+        if (Build.VERSION.SDK_INT >= 30) {
+            p.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        } else {
+            p.setDeviceCredentialAllowed(true);
+        }
+        pedindo = true;
+        try {
+            p.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                    pedindo = false;
+                    liberar();
+                }
+                @Override public void onAuthenticationError(int cod, CharSequence msg) {
+                    pedindo = false;
+                    if (cod == BiometricPrompt.BIOMETRIC_ERROR_CANCELED) pedirAoVoltar = true; // o sistema cancelou, não a pessoa
+                    avisoTrava.setText(cod == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT || cod == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+                            ? "Muitas tentativas. Espere um pouco ou desbloqueie o celular com a senha."
+                            : "Toque em Desbloquear para tentar de novo.");
+                }
+            });
+        } catch (RuntimeException e) {
+            pedindo = false;
+            avisoTrava.setText("Não consegui abrir a leitura da digital. Toque em Desbloquear para tentar de novo.");
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (saiuEm != 0 && SystemClock.elapsedRealtime() - saiuEm > TOLERANCIA_MS) bloquear();
+        saiuEm = 0;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (bloqueado && pedirAoVoltar) pedirDigital();
+    }
+
     // ---------- fala ----------
     private void falar(String t) {
+        if (bloqueado) return;
         if (vozFalhou) { js("Voz.falou()"); return; }
         if (!vozPronta) { falaPendente = t; return; }
         sequencia++;
@@ -136,6 +264,7 @@ public class MainActivity extends Activity {
 
     // ---------- microfone ----------
     private void escutar() {
+        if (bloqueado) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PEDE_MICROFONE);
             return;
@@ -251,7 +380,9 @@ public class MainActivity extends Activity {
                     t = "";
                 }
             }
-            js("Voz.copiaLida(" + aspas(t) + ")");
+            // Com a trava ativa, a pergunta "Confirma?" só aparece depois da digital.
+            String c = "Voz.copiaLida(" + aspas(t) + ")";
+            if (bloqueado) copiaEmEspera = c; else js(c);
         }
     }
 
@@ -311,6 +442,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        saiuEm = SystemClock.elapsedRealtime();
         soltarOuvido();
         calar();
         js("Voz.pausa()");
@@ -325,6 +457,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (web == null) return;
+        if (bloqueado) { moveTaskToBack(true); return; }
         web.evaluateJavascript("Voz.voltar()", r -> { if (!"true".equals(r)) finish(); });
     }
 

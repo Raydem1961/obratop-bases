@@ -2,6 +2,7 @@
 <!-- Sem permissão de internet: o aplicativo não tem como enviar seus dados para fora. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="br.com.financasvoz">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>

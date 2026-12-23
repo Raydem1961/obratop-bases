@@ -78,3 +78,14 @@ t('cópia de segurança', () => {
   s.f('apagar o último', 'sim'); s.a.proporRestauracao(c); s.f('sim'); a.equal(s.a.d.lancamentos.length, 1);
   a.match(s.a.proporRestauracao('{"versao":1}').fala, /não é uma cópia/); a.match(s.a.proporRestauracao('x').fala, /não é uma cópia/);
 });
+t('nome da pessoa', () => {
+  for (const [f, e] of [['meu nome é maria da silva', 'Maria da Silva'], ['Me chamo João', 'João'], ['pode me chamar de Ana', 'Ana'], ['mudar meu nome para José Carlos', 'José Carlos'], ['meu nome é R A Y', 'Ray'], ['meu nome é erre a ípsilon A', 'Raya'], ['Meu nome Pedro', 'Pedro'], ['meu nome é Édson', 'Édson']])
+    a.equal(I.interpretar(f, HOJE).nome, e, f);
+  const s = novo(); s.f('meu nome é Raiane'); a.equal(s.grav, 0); a.equal(s.a.d.nome, ''); s.f('não, é R A Y A N E'); a.equal(s.a.pend.nome, 'Rayane'); s.f('sim'); a.equal(s.a.d.nome, 'Rayane');
+  s.f('meu nome é Bia', 'não'); a.equal(s.a.d.nome, 'Rayane'); s.f('apagar tudo', 'sim', 'sim'); a.equal(s.a.d.nome, 'Rayane'); s.f('desfazer', 'não');
+  s.f('apagar meu nome', 'sim'); a.equal(s.a.d.nome, '');
+});
+t('dados da versão 1.0, sem nome, continuam valendo', () => {
+  const s = novo(); s.f('gastei 45 no mercado', 'sim'); const v = JSON.parse(JSON.stringify(s.a.d)); delete v.nome; a.ok(valido(v));
+  const s2 = novo(v); s2.f('meu nome é Ana', 'sim'); a.equal(s2.a.d.lancamentos.length, 1); a.equal(s2.a.d.nome, 'Ana');
+});

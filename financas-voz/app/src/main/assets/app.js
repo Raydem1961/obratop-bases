@@ -47,7 +47,9 @@
         return `<div class="cat"><div class="topo"><span>${esc(c)}</span><b class="num">${brl(v)}</b></div><div class="trilho"><i style="width:${pct}%"></i></div>${nota}</div>`;
       };
       const semLimite = cats.filter(c => !lim[c[0]]), com = cats.filter(c => lim[c[0]]);
-      return `<h1 class="suave">Saldo atual</h1><p class="saldo num">${brl(A.saldo())}</p>${barraMes()}
+      const hr = new Date().getHours(), oi = hr >= 5 && hr < 12 ? 'Bom dia' : hr >= 12 && hr < 18 ? 'Boa tarde' : 'Boa noite';
+      const topo = A.d.nome ? `<h1>${oi}, ${esc(A.d.nome)}, <span class="junto">seja bem-vindo!</span></h1>` : `<h1>${oi}, <span class="junto">seja bem-vindo!</span></h1><p class="convite">Como você se chama? Toque no microfone e diga “meu nome é”, seguido do seu nome.</p>`;
+      return `${topo}<h2 class="suave rotulo">Saldo atual</h2><p class="saldo num">${brl(A.saldo())}</p>${barraMes()}
         <div class="par"><div><span class="suave">Entrou</span><b class="num">${brl(m.entradas)}</b></div><div><span class="suave">Saiu</span><b class="num">${brl(m.saidas)}</b></div></div>
         ${com.length ? '<h2>Limites do mês</h2>' + com.map(linha).join('') : ''}
         ${semLimite.length ? `<h2>${com.length ? 'Outros gastos' : 'Para onde foi'}</h2>` + semLimite.map(linha).join('') : ''}
@@ -67,6 +69,7 @@
       const G = [['Lançar', ['Gastei 45 reais e 90 no mercado no Pix ontem', 'Recebi 3 mil de salário', 'Comprei uma TV de 2.400 em 10 vezes no cartão']],
         ['Contas', ['Conta de luz de 180 reais vence dia 10', 'Aluguel de 1.500 todo dia 5', 'Paguei a conta de luz', 'Apagar conta fixa aluguel']],
         ['Corrigir', ['Mudar o valor do último para 50 reais', 'Mudar a categoria do Uber para lazer', 'Apagar o último', 'Desfazer']],
+        ['Seu nome', ['Meu nome é Maria', 'Mudar meu nome para Ana']],
         ['Planejar', ['Meu saldo é 2 mil reais', 'Limite de 800 reais para mercado']],
         ['Perguntar', ['Quanto gastei este mês?', 'Quanto gastei com mercado?', 'O que tenho para pagar?', 'Qual meu saldo?']]];
       return `<h1>O que você pode falar</h1><p class="suave">Depois de ouvir o resumo, diga “sim” para gravar, “não” para descartar, ou a correção, como “valor cinquenta reais”.</p>` +
@@ -94,6 +97,9 @@
       if (l.fixa) L.push(['Repete', 'todo dia ' + l.fixa]);
       c.innerHTML = `<p class="grande num">${l.tipo === 'receita' ? '+' : '−'} ${brl(l.valor)}</p><dl>${L.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
       if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar, ou o que corrigir.';
+    } else if (p && p.tipo === 'nome') {
+      c.innerHTML = `<p class="grande">${esc(p.nome)}</p>`;
+      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Se a grafia estiver errada, soletre letra por letra.';
     } else c.innerHTML = '';
   }
   const fechar = () => { $('#conversa').hidden = true; };
