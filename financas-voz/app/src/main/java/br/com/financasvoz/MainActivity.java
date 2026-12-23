@@ -17,6 +17,7 @@ import android.speech.tts.UtteranceProgressListener;
 import android.util.AtomicFile;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -74,6 +75,18 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return true; // a tela nunca sai da página do próprio aplicativo
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                // O motor da tela caiu: recria a tela. O que já foi gravado está no arquivo.
+                if (v == web) {
+                    raiz.removeView(v);
+                    web = null;
+                    v.destroy();
+                    recreate();
+                }
+                return true;
             }
         });
         web.addJavascriptInterface(new Ponte(), "Android");
@@ -311,6 +324,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (web == null) return;
         web.evaluateJavascript("Voz.voltar()", r -> { if (!"true".equals(r)) finish(); });
     }
 
