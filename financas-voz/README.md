@@ -11,4 +11,4 @@ Os dados ficam em um arquivo privado do aplicativo. O aplicativo não tem permis
 
 Testes: `node --test testes/testes.js`
 
-Gerar o instalador: `gradle assembleRelease`, com `FINANCAS_CHAVE` (arquivo .jks) e `FINANCAS_SENHA` definidos. Nunca coloque a chave neste repositório, que é público. Para atualizar sem perder dados, use sempre a mesma chave e aumente o `versionCode`.
+Gerar o instalador: `./gerar.sh`, com `ANDROID_HOME`, `FINANCAS_CHAVE` (arquivo .jks) e `FINANCAS_SENHA` definidos. Nunca coloque a chave neste repositório, que é público. Para atualizar sem perder dados, use sempre a mesma chave e aumente `VERSAO` no script.
