@@ -1,16 +1,20 @@
 :root {
   color-scheme: light dark;
-  --fundo: #f3f4f9; --papel: #ffffff; --tinta: #1b1e33; --suave: #5c6079; --linha: #e4e6ef; --trilho: #e6e8f1;
-  --voz: #4a37b5; --voz-tinta: #ffffff; --entrou: #006b59; --alerta: #b02a1b; --alerta-fundo: #fdebe7; --aviso-fundo: #fff3d6; --aviso: #7a5200;
-  --rec: #00897b; --des: #e0562b; --traco: #257de0; --ativo: #ffffff;
-  --c0: #8d91a6; --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2;
+  --fundo: #f7f6fb; --papel: #ffffff; --tinta: #2b2c40; --suave: #62647b; --linha: #ebeaf3; --trilho: #ecebf4; --ativo: #ffffff;
+  --voz: #b8acf2; --voz-tinta: #231a5c; --destaque: #5646b8; --entrou: #1b6b55;
+  --alerta: #a63a2b; --alerta-fundo: #fde8e3; --aviso: #7a5710; --aviso-fundo: #fdf2d6; --estouro: #e58a7d;
+  --cx-atual: #dcd6fb; --cx-atual-t: #2c2270; --cx-inicial: #d0e4fb; --cx-inicial-t: #123d6e;
+  --cx-rec: #cdeee0; --cx-rec-t: #0b4a3a; --cx-des: #fcdccb; --cx-des-t: #6b2a10; --medida: #cf7650;
+  --traco: #5b86d6; --rec: #5cc9ae; --des: #f5a27a;
+  --c0: #bcbecd; --c1: #6fa8ea; --c2: #f5a27a; --c3: #5cc9ae; --c4: #f0c55e; --c5: #eb9cc0; --c6: #7cbf78; --c7: #a897ea;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --fundo: #0f1420; --papel: #17212b; --tinta: #eceef7; --suave: #a3a9c0; --linha: #283342; --trilho: #2a3646;
-    --voz: #a99bff; --voz-tinta: #17104a; --entrou: #4fd1b5; --alerta: #ff9d8c; --alerta-fundo: #3b1d1a; --aviso-fundo: #35290f; --aviso: #f5c659;
-    --rec: #00a888; --des: #e76624; --traco: #338ced; --ativo: #34435a;
-    --c0: #7d849b; --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef;
+    --fundo: #14151f; --papel: #1e202d; --tinta: #edecf6; --suave: #adafc4; --linha: #2e3141; --trilho: #313447; --ativo: #3f4259;
+    --destaque: #c3b9f7; --entrou: #8fdcc5;
+    --alerta: #ffb0a3; --alerta-fundo: #3c2527; --aviso: #f3d083; --aviso-fundo: #383023;
+    --cx-atual: #c8c0f4; --cx-inicial: #b5d1f3; --cx-rec: #aedfcd; --cx-des: #f4c6b0;
+    --traco: #8fb4f5; --c0: #8a8ea6;
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -37,28 +41,28 @@ button:active { opacity: .82; }
 .alerta svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--aviso); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .alerta b { display: block; color: var(--aviso); }
 .alerta.grave svg { stroke: var(--alerta); } .alerta.grave b { color: var(--alerta); }
-.mais { color: var(--voz); font-weight: 600; justify-self: start; }
+.mais { color: var(--destaque); font-weight: 600; justify-self: start; }
 
 .mes { display: flex; align-items: center; justify-content: space-between; }
 .mes strong { font-size: 17px; }
 .mes button { min-width: 48px; font-size: 26px; text-align: center; }
 
 .caixas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.caixa { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 16px; border-radius: 20px; color: #fff; }
+.caixa { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 16px; border-radius: 20px; }
 .caixa > span { font-size: 15px; }
 .caixa b { font-size: clamp(17px, 5.5vw, 24px); line-height: 1.25; }
 .caixa small { font-size: 14px; margin-top: 6px; }
 .atual, .despesas { grid-column: 1 / -1; }
-.atual { background: #4a37b5; padding: 20px 18px; }
+.atual { background: var(--cx-atual); color: var(--cx-atual-t); padding: 20px 18px; }
 .caixa .saldo { font-size: clamp(30px, 10.5vw, 44px); line-height: 1.15; letter-spacing: -.02em; }
-.inicial { background: #1f5fb8; } .receitas { background: #00705f; } .despesas { background: #b23c15; }
+.inicial { background: var(--cx-inicial); color: var(--cx-inicial-t); } .receitas { background: var(--cx-rec); color: var(--cx-rec-t); } .despesas { background: var(--cx-des); color: var(--cx-des-t); }
 .despesas b { font-size: clamp(22px, 7vw, 30px); }
 .medidas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; font-size: 14px; line-height: 1.35; }
 
 .trilho { height: 8px; border-radius: 4px; background: var(--trilho); margin: 6px 0 4px; overflow: hidden; }
 .trilho i { display: block; height: 100%; background: var(--traco); border-radius: 0 4px 4px 0; min-width: 2px; }
-.trilho i.estouro { background: var(--alerta); }
-.trilho.claro { background: rgb(255 255 255 / .28); } .trilho.claro i { background: #fff; }
+.trilho i.estouro { background: var(--estouro); }
+.trilho.claro { background: rgb(107 42 16 / .16); } .trilho.claro i { background: var(--medida); }
 
 .cartao { background: var(--papel); border-radius: 20px; padding: 18px 16px; margin-top: 14px; }
 .cartao h2 { margin: 0 0 10px; }
@@ -98,7 +102,7 @@ i.rec { background: var(--rec); } i.des { background: var(--des); }
 .meses button { padding: 8px 0 6px; text-align: center; color: var(--suave); font-size: 14px; }
 .meses button[aria-current] { background: var(--fundo); color: var(--tinta); font-weight: 700; }
 .colunas { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 110px; margin-bottom: 6px; }
-.colunas i { width: 14px; border-radius: 4px 4px 0 0; }
+.colunas i { width: 16px; border-radius: 4px 4px 0 0; }
 
 .cat { padding: 8px 0; } .cat .topo, .item { display: flex; justify-content: space-between; gap: 12px; }
 .lista { background: var(--papel); border-radius: 18px; padding: 2px 16px; }
@@ -123,7 +127,7 @@ i.rec { background: var(--rec); } i.des { background: var(--des); }
 nav { position: relative; display: grid; grid-template-columns: 1fr 1fr 88px 1fr 1fr; align-items: center; background: var(--papel); border-top: 1px solid var(--linha); padding: 6px 4px; }
 nav button { font-size: 13.5px; padding: 4px 2px; color: var(--suave); text-align: center; }
 nav [data-tela] svg { display: block; width: 24px; height: 24px; margin: 0 auto 2px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-nav button[aria-current] { color: var(--voz); font-weight: 700; }
+nav button[aria-current] { color: var(--destaque); font-weight: 700; }
 #mic { width: 76px; height: 76px; margin-top: -26px; border-radius: 50%; background: var(--voz); color: var(--voz-tinta); justify-self: center; display: grid; place-items: center; border: 4px solid var(--papel); padding: 0; }
 #mic.ouvindo { box-shadow: 0 0 0 calc(4px + var(--nivel, 0) * 12px) color-mix(in srgb, var(--voz) 35%, transparent); transition: box-shadow .1s; }
 @media (prefers-reduced-motion: reduce) { #mic.ouvindo { transition: none; box-shadow: 0 0 0 6px color-mix(in srgb, var(--voz) 35%, transparent); } }
