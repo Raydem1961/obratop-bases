@@ -5,6 +5,7 @@ Controle financeiro pessoal em que toda gravação é feita por voz: a pessoa fa
 - `app/src/main/assets/interprete.js`: entende a frase falada
 - `app/src/main/assets/assistente.js`: conversa, cálculos e regras de gravação
 - `app/src/main/assets/app.js`: telas
+- `app/src/main/assets/graficos.js`: gráficos
 - `app/src/main/java/`: microfone, fala e arquivo no aparelho
 
 A abertura pede a digital ou a senha do celular, de novo após 30 segundos fora do aplicativo. Se o celular não tiver bloqueio de tela, o aplicativo abre com um aviso.

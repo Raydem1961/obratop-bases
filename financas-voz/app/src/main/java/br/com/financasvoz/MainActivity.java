@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private LinearLayout trava;
     private TextView avisoTrava;
-    private boolean bloqueado, pedindo, pedirAoVoltar;
+    private boolean bloqueado, pedindo, pedirAoVoltar, paginaPronta, saudar;
     private long saiuEm;
     private String copiaEmEspera;
     private SpeechRecognizer ouvido;
@@ -95,6 +95,12 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return true; // a tela nunca sai da página do próprio aplicativo
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                paginaPronta = true;
+                cumprimentar();
             }
 
             @Override
@@ -191,7 +197,17 @@ public class MainActivity extends Activity {
             String c = copiaEmEspera;
             copiaEmEspera = null;
             js(c);
+        } else {
+            saudar = true;
+            cumprimentar();
         }
+    }
+
+    /** Fala a saudação uma vez por desbloqueio, quando a tela já carregou. */
+    private void cumprimentar() {
+        if (!saudar || !paginaPronta || bloqueado) return;
+        saudar = false;
+        js("Voz.abriu()");
     }
 
     private void pedirDigital() {

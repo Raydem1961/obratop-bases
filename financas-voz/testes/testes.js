@@ -89,3 +89,29 @@ t('dados da versão 1.0, sem nome, continuam valendo', () => {
   const s = novo(); s.f('gastei 45 no mercado', 'sim'); const v = JSON.parse(JSON.stringify(s.a.d)); delete v.nome; a.ok(valido(v));
   const s2 = novo(v); s2.f('meu nome é Ana', 'sim'); a.equal(s2.a.d.lancamentos.length, 1); a.equal(s2.a.d.nome, 'Ana');
 });
+t('saldo inicial, percentuais e alertas', () => {
+  const s = novo(); s.f('meu saldo inicial é 1000 reais', 'sim'); a.equal(s.a.inicial('2026-12'), 100000);
+  let r = s.f('gastei 500 no mercado', 'sim'); a.ok(!r.alerta); a.equal(s.a.alertas().length, 0);
+  let p = s.a.painel('2026-12'); a.equal(p.pInicial, 0.5); a.equal(p.pAtual, 1); a.equal(p.atual, s.a.saldo());
+  a.match(s.f('qual o percentual de gastos').fala, /50% do saldo inicial e 100% do saldo atual/);
+  r = s.f('gastei 300 no aluguel', 'sim'); a.match(r.fala, /80% do saldo inicial/);
+  r = s.f('gastei 200 no uber', 'sim'); a.ok(!r.alerta, 'gastar exatamente o saldo inicial não é passar'); a.equal(s.a.painel('2026-12').pAtual, null);
+  s.f('recebi 900 de salário', 'sim'); r = s.f('gastei 50 no cinema', 'sim'); a.match(r.fala, /passaram do saldo inicial em R\$ 50,00/);
+  r = s.f('gastei 10 no cinema', 'sim'); a.ok(!r.alerta, 'não repete o mesmo alerta');
+  a.match(s.f('quais são os alertas').fala, /passaram do saldo inicial em R\$ 60,00/);
+  s.f('meu saldo inicial é 5 mil', 'sim'); a.equal(s.a.inicial('2026-12'), 500000); a.equal(s.a.saldo(), 500000 + 90000 - 106000); a.equal(s.a.alertas().length, 0);
+});
+t('saldo inicial zerado não gera percentual', () => { const s = novo(); s.f('gastei 50 no mercado', 'sim'); const p = s.a.painel('2026-12'); a.equal(p.pInicial, null); a.equal(p.pAtual, null); a.match(s.a.alertas()[0].texto, /negativo/); a.match(s.f('qual a porcentagem de gastos').fala, /Não dá/); });
+t('saldo passa de um mês para o outro', () => {
+  const s = novo(); s.f('gastei 100 no mercado em 10 de novembro', 'sim'); s.f('meu saldo é 900 reais', 'sim'); s.f('gastei 50 no uber', 'sim');
+  a.equal(s.a.inicial('2026-11'), 100000); a.equal(s.a.painel('2026-11').atual, 90000); a.equal(s.a.inicial('2026-12'), 90000);
+  const d = s.a.diario('2026-12'); a.equal(d.length, 23); a.equal(d[21].saldo, 90000); a.equal(d[22].saldo, 85000); a.equal(s.a.diario('2026-11').length, 30);
+});
+t('contas atrasadas, vencendo e previsão', () => {
+  const s = novo(); s.f('meu saldo inicial é 100 reais', 'sim'); a.equal(s.a.previsao(), null); s.f('conta de luz de 180 reais vence dia 25', 'sim');
+  a.equal(s.a.previsao(), -8000); a.deepEqual(s.a.alertas().map(x => x.chave), ['vence', 'previsao']);
+  const dep = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => true, () => new Date(2026, 11, 28)); a.equal(dep.alertas()[0].chave, 'atrasada');
+});
+t('boas-vindas', () => {
+  for (const [h, e] of [[4, 'Boa noite'], [5, 'Bom dia'], [12, 'Boa tarde'], [18, 'Boa noite']]) { const x = new Assistente(null, () => true, () => new Date(2026, 11, 23, h)); x.d.nome = 'Ana'; a.equal(x.boasVindas(), e + ', Ana, seja bem-vindo!'); }
+});

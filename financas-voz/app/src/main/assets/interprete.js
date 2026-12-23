@@ -335,6 +335,9 @@
     const pergunta = /^(quanto|quanta|qual|quais|me (diga|fala|mostra)|mostr|resumo|total|saldo$|meu saldo$|o que|tem conta)/.test(n);
     if (pergunta) {
       const p = periodo(n, hoje);
+      if (/\balertas?\b/.test(n)) return { acao: 'consulta', que: 'alertas' };
+      if (/\b(percentual|percentagem|porcentagem|por (cento|100)|proporcao|comprometi)\b/.test(n)) return { acao: 'consulta', que: 'percentual' };
+      if (/\bsaldo inicial\b/.test(n)) return { acao: 'consulta', que: 'inicial' };
       if (/\bsaldo\b|\btenho\b(?!.*pagar)/.test(n)) return { acao: 'consulta', que: 'saldo' };
       if (/\b(pagar|vence|vencem|vencendo|devo|contas|atrasad)/.test(n)) return { acao: 'consulta', que: 'contas' };
       if (/\b(limite|orcamento|sobra|falta)\b/.test(n)) return { acao: 'consulta', que: 'limite', categoria: acharCategoria(n, 'despesa') };
@@ -350,7 +353,7 @@
       const c = apagaTrechos(t, [v]).split(/\u0001+/).join(' ').replace(/\b(definir|defina|colocar|criar|limite|orçamento|orcamento|meta|gastar|gastos|mês|mes|por)\b/gi, ' ');
       return { acao: 'limite', valor: v && v.valor, categoria: nomeCategoria(c, 'despesa') };
     }
-    if (!verboInicial && v && /\bsaldo\b|\btenho\b.*\b(na conta|no banco)\b/.test(n)) return { acao: 'saldo', valor: v.valor * (/\b(menos|negativo)\b/.test(n) ? -1 : 1) };
+    if (!verboInicial && v && /\bsaldo\b|\btenho\b.*\b(na conta|no banco)\b/.test(n)) return { acao: 'saldo', inicial: /\binicial\b/.test(n), valor: v.valor * (/\b(menos|negativo)\b/.test(n) ? -1 : 1) };
     if ((m = n.match(/^(?:marcar?|marque|dar? baixa (?:n[ao]|em)?|de baixa (?:n[ao]|em)?)\s*(.*?)(?:\s+como (?:pag[ao]|recebid[ao]))?$/)))
       return { acao: 'pagar', alvo: alvoDe(m[1]), lanc: null };
     const l = lancamento(texto, hoje);

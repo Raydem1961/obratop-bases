@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fundo">#edf1f3</color>
-    <color name="tinta">#12262e</color>
+    <color name="fundo">#f3f4f9</color>
+    <color name="tinta">#1b1e33</color>
     <style name="Tema" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
@@ -11,5 +11,5 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
-    <color name="icone_fundo">#c8371b</color>
+    <color name="icone_fundo">#4a37b5</color>
 </resources>
