@@ -1,0 +1,14 @@
+# Finanças por Voz (Android)
+
+Controle financeiro pessoal em que toda gravação é feita por voz: a pessoa fala, o aplicativo repete o resumo e só grava depois de ouvir "sim".
+
+- `app/src/main/assets/interprete.js`: entende a frase falada
+- `app/src/main/assets/assistente.js`: conversa, cálculos e regras de gravação
+- `app/src/main/assets/app.js`: telas
+- `app/src/main/java/`: microfone, fala e arquivo no aparelho
+
+Os dados ficam em um arquivo privado do aplicativo. O aplicativo não tem permissão de internet, mas o reconhecimento de voz do celular pode processar o áudio nos servidores do fornecedor.
+
+Testes: `node --test testes/testes.js`
+
+Gerar o instalador: `gradle assembleRelease`, com `FINANCAS_CHAVE` (arquivo .jks) e `FINANCAS_SENHA` definidos. Nunca coloque a chave neste repositório, que é público. Para atualizar sem perder dados, use sempre a mesma chave e aumente o `versionCode`.
