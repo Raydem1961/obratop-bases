@@ -14,6 +14,8 @@ Pagamentos e recebimentos futuros entram nos saldos e gráficos como previstos. 
 
 Compras no crédito entram na fatura e só saem do saldo quando ela é paga. Dinheiro guardado na poupança sai do saldo, mas não conta como despesa.
 
+Uma meta é uma parte da poupança com nome, valor e, se a pessoa quiser, prazo. O atalho "Falar gasto" abre o aplicativo já ouvindo, depois do desbloqueio.
+
 Os dados ficam em um arquivo privado do aplicativo. O backup do Android pode incluir esse arquivo na conta Google da pessoa, se estiver ligado no celular. O aplicativo não tem permissão de internet, mas o reconhecimento de voz do celular pode processar o áudio nos servidores do fornecedor.
 
 Testes: `node --test testes/testes.js`

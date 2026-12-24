@@ -14,6 +14,7 @@
     const cat = x => typeof x.categoria === 'string' && typeof x.descricao === 'string' && TIPOS.includes(x.tipo) && Number.isInteger(x.valor) && x.valor > 0;
     return !!d && d.versao === 1 && (d.nome === undefined || typeof d.nome === 'string') && Number.isInteger(d.seq) && Number.isInteger(d.base) && Array.isArray(d.lancamentos) && Array.isArray(d.fixas) &&
       (d.guardado === undefined || Number.isInteger(d.guardado)) && (!d.cartao || [d.cartao.fecha, d.cartao.vence].every(x => Number.isInteger(x) && x >= 1 && x <= 31)) &&
+      (d.metas === undefined || Array.isArray(d.metas) && d.metas.every(m => m && Number.isInteger(m.id) && typeof m.nome === 'string' && !!m.nome && Number.isInteger(m.alvo) && m.alvo > 0 && Number.isInteger(m.base) && (!m.prazo || data(m.prazo)))) &&
       !!d.limites && typeof d.limites === 'object' && Object.values(d.limites).every(Number.isInteger) &&
       d.lancamentos.every(l => l && cat(l) && data(l.data) && (l.compra === undefined || data(l.compra)) && typeof l.pago === 'boolean' && Number.isInteger(l.id)) &&
       d.fixas.every(f => f && cat(f) && Number.isInteger(f.dia) && /^\d{4}-\d\d(-\d\d)?$/.test(f.proximo) &&
@@ -62,7 +63,7 @@
       }
       this.d.fixas = this.d.fixas.filter(f => !f.ate || f.proximo <= f.ate);
     }
-    copiaFixa(f) { return { tipo: f.tipo, valor: f.valor, descricao: f.descricao, categoria: f.categoria, pagamento: f.pagamento, pago: false, fixa: f.id, ...(f.auto ? { auto: true } : {}) }; }
+    copiaFixa(f) { return { tipo: f.tipo, valor: f.valor, descricao: f.descricao, categoria: f.categoria, pagamento: f.pagamento, pago: false, fixa: f.id, ...(f.meta ? { meta: f.meta } : {}), ...(f.auto ? { auto: true } : {}) }; }
 
     // Tudo o que está agendado até uma data. "ef" é o dia em que pesa no saldo: o que está atrasado conta como hoje.
     planejados(ate) {
@@ -127,6 +128,69 @@
     }
     gastoPorCategoria(ym) { const g = {}; this.consumo(ym + '-01', ym + '-31').forEach(l => { g[l.categoria] = (g[l.categoria] || 0) + l.valor; }); return g; }
     guardado() { return (this.d.guardado || 0) + this.d.lancamentos.reduce((s, l) => s + (l.pago ? l.tipo === 'guardar' ? l.valor : l.tipo === 'resgatar' ? -l.valor : 0 : 0), 0); }
+
+    // ---------- metas ----------
+    /* Uma meta é uma parte da poupança com nome, valor e talvez um prazo. O que já foi guardado para ela vem dos
+       lançamentos com "meta" igual ao id, mais "base", que é o que a pessoa disse já ter. */
+    meta(id) { return (this.d.metas || []).find(m => m.id === id) || null; }
+    naMeta(id) { const m = this.meta(id); return m ? m.base + this.d.lancamentos.reduce((s, l) => s + (l.pago && l.meta === id ? -sinal(l) : 0), 0) : 0; }
+    // Meta citada na frase: vale a que tiver mais palavras do nome.
+    acharMeta(n) {
+      let r = null, melhor = 0;
+      for (const m of this.d.metas || []) { const ws = norm(m.nome).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !/^(meta|para|das|dos|poupanca)$/.test(w)), k = ws.filter(w => new RegExp('\\b' + w + '\\b').test(n)).length / (ws.length || 1); if (k > melhor) { melhor = k; r = m; } }
+      return r;
+    }
+    andamento(m) {
+      const h = this.hoje, tem = this.naMeta(m.id), falta = Math.max(0, m.alvo - tem), r = { ...m, tem, falta, parte: Math.max(0, tem / m.alvo) };
+      if (!falta) return r;
+      if (m.prazo) {
+        const p = I.deIso(m.prazo); r.venceu = m.prazo < iso(h);
+        if (!r.venceu) { r.meses = Math.max(1, (p.getFullYear() - h.getFullYear()) * 12 + p.getMonth() - h.getMonth()); r.porMes = Math.ceil(falta / r.meses); }
+      }
+      // No ritmo do que já está programado para essa meta, quando ela fica completa?
+      if (this.d.fixas.some(f => f.meta === m.id)) { let s = tem; for (const l of this.planejados(I.somaMes(iso(h), 240))) if (l.meta === m.id && (s -= sinal(l)) >= m.alvo) { r.chega = l.ef; break; } }
+      return r;
+    }
+    metas() { return (this.d.metas || []).map(m => this.andamento(m)); }
+    mesAno(s) { const d = I.deIso(s); return I.MESES[d.getMonth()].replace('marco', 'março') + ' de ' + d.getFullYear(); }
+    dica(x) {
+      if (!x.falta) return 'Meta alcançada';
+      if (x.venceu) return 'O prazo terminou em ' + this.mesAno(x.prazo);
+      return [x.porMes && 'guarde ' + brl(x.porMes) + ' por mês para chegar até ' + this.mesAno(x.prazo), x.chega && 'no ritmo programado, chega em ' + this.mesAno(x.chega)].filter(Boolean).map((t, i) => i ? t : I.maiuscula(t)).join('; ');
+    }
+    contaMeta(m) { const x = this.andamento(m), d = this.dica(x); return x.falta ? m.nome + ': ' + brl(x.tem) + ' de ' + brl(m.alvo) + ', ' + pct(x.parte) + '. Faltam ' + brl(x.falta) + '.' + (d ? ' ' + d + '.' : '') : m.nome + ': meta alcançada, com ' + brl(x.tem) + ' guardados.'; }
+    // Liga o dinheiro guardado ou resgatado à meta citada na frase.
+    ligarMeta(l, texto) {
+      if (l.tipo !== 'guardar' && l.tipo !== 'resgatar') return l;
+      const m = this.acharMeta(norm(texto)); if (m) l.meta = m.id;
+      return l;
+    }
+    // "coloquei 200 na viagem", quando Viagem é uma meta, quer dizer "na meta viagem".
+    comMeta(texto) {
+      const n = norm(texto), m = !I.POUP.test(n) && /^(ja )?(coloquei|depositei|transferi|juntei|separei|mandei|passei|botei|tirei|retirei|peguei|resgatei)\b/.test(n) && this.acharMeta(n);
+      return m ? texto + ' na meta' : texto;
+    }
+    proporMeta(c) {
+      if (!c.valor) { this.pend = { tipo: 'metaValor', c }; return this.r('Quanto você quer juntar' + (c.nome ? ' para ' + c.nome : '') + '?', { ouvir: true }); }
+      if (!c.nome) { this.pend = { tipo: 'metaNome', c }; return this.r('Para que é essa meta? Diga, por exemplo: viagem.', { ouvir: true }); }
+      const ja = (this.d.metas || []).find(m => norm(m.nome) === norm(c.nome));
+      if (ja) return this.r('Você já tem a meta ' + ja.nome + ', de ' + brl(ja.alvo) + '. Para mudar, diga: mudar a meta ' + ja.nome + ' para ' + brl(c.valor) + '.');
+      const h = iso(this.hoje); if (c.prazo && c.prazo < h) c.prazo = null;
+      const m = { id: 0, nome: c.nome, alvo: c.valor, base: 0, ...(c.prazo ? { prazo: c.prazo } : {}) };
+      const falta = c.prazo ? Math.max(1, (+c.prazo.slice(0, 4) - this.hoje.getFullYear()) * 12 + +c.prazo.slice(5, 7) - 1 - this.hoje.getMonth()) : 0;
+      return this.propor({ tipo: 'meta', c, titulo: 'Nova meta', resumo: 'Meta ' + m.nome + ', juntar ' + brl(m.alvo) + (falta ? ' até ' + this.mesAno(m.prazo) + '. Dá ' + brl(Math.ceil(m.alvo / falta)) + ' por mês' : ''),
+        feito: 'Meta gravada. Para guardar, diga: guardei cem reais para ' + m.nome + '.', fazer: () => { m.id = this.d.seq++; (this.d.metas = this.d.metas || []).push(m); } });
+    }
+    // "guardei 300" quando já havia esse depósito programado: dá baixa nele em vez de contar duas vezes.
+    programado(l) {
+      if ((l.tipo !== 'guardar' && l.tipo !== 'resgatar') || !l.pago || l.rec) return null;
+      const lim = iso(I.somaDia(this.hoje, 10)), x = this.abertas().find(a => a.tipo === l.tipo && (a.meta || 0) === (l.meta || 0) && a.data <= lim);
+      return x && { conta: x, valor: l.valor, resumo: this.descreve(l) + ', que estava programado para ' + this.dataFalada(x.data), fazer: () => { x.pago = true; x.valor = l.valor; x.data = l.data; delete x.auto; x.g = this.d.seq++; } };
+    }
+    feitoGuardar(l) {
+      if (!l.meta || !l.pago) return l.pago ? 'Gravado.' : 'Agendado.';
+      const x = this.andamento(this.meta(l.meta)); return 'Gravado. ' + (x.falta ? x.nome + ' está em ' + pct(x.parte) + ' da meta, faltam ' + brl(x.falta) + '.' : 'Parabéns! Você alcançou a meta ' + x.nome + '.');
+    }
 
     /* Quanto dá para gastar por dia até o fim do mês sem o saldo ficar negativo em nenhum dia, contando o agendado
        e já separando o que vence nos 10 primeiros dias do mês seguinte.
@@ -245,7 +309,7 @@
     emData(s) { const f = this.dataFalada(s); return /^\d|^primeiro/.test(f) ? 'em ' + f : f; }
     descreve(l) {
       const venc = l.compra ? l.data : !l.id && this.ehCartao(l) ? this.faturaDe(l.data) : null, dia = l.compra || l.data;
-      const p = [{ receita: 'Receita', despesa: 'Despesa', guardar: 'Guardar', resgatar: 'Resgatar' }[l.tipo] + (l.tipo === 'receita' || l.tipo === 'despesa' ? ' de ' : ' ') + brl(l.valor), { guardar: 'na poupança', resgatar: 'da poupança' }[l.tipo] || l.descricao];
+      const p = [{ receita: 'Receita', despesa: 'Despesa', guardar: 'Guardar', resgatar: 'Resgatar' }[l.tipo] + (l.tipo === 'receita' || l.tipo === 'despesa' ? ' de ' : ' ') + brl(l.valor), { guardar: l.meta ? 'para a meta ' + (this.meta(l.meta) || {}).nome : 'na poupança' + ((this.d.metas || []).length ? ', sem meta' : ''), resgatar: l.meta ? 'da meta ' + (this.meta(l.meta) || {}).nome : 'da poupança' }[l.tipo] || l.descricao];
       if (norm(l.categoria) !== norm(l.descricao) && !['guardar', 'resgatar'].includes(l.tipo)) p.push('categoria ' + l.categoria);
       if (l.rec) p.push(repete({ ...l.rec, dia: l.fixa, data: l.data }) + ', a partir de ' + this.dataFalada(l.data) + (l.rec.vezes ? ', ' + l.rec.vezes + (l.rec.vezes > 1 ? ' vezes' : ' vez') : l.rec.ate ? ', até ' + this.dataFalada(l.rec.ate) : ''));
       else if (l.parcelas > 1) p.push('em ' + l.parcelas + ' vezes, primeira parcela ' + this.dataFalada(l.data));
@@ -265,6 +329,10 @@
       if (l.semData) { this.pend = { tipo: 'data', l }; return this.r('Para que dia?', { ouvir: true }); }
       if (this.faltaCartao(l)) return this.perguntarCartao(() => this.proporLanc(l), () => { l.semFatura = true; });
       this.lembrarCategoria(l);
+      if (l.tipo === 'guardar' || l.tipo === 'resgatar') {
+        const x = this.programado(l), tem = l.meta ? this.naMeta(l.meta) : this.guardado(), aviso = l.tipo === 'resgatar' && l.pago && l.valor > tem ? '. Atenção: só há ' + brl(tem) + ' guardados aí' : '';
+        return this.propor({ tipo: 'lancar', l, resumo: (x ? x.resumo : this.descreve(l)) + aviso, titulo: 'Poupança', fazer: x ? x.fazer : () => this.incluir(l), feito: () => this.feitoGuardar(l) });
+      }
       return this.propor({ tipo: 'lancar', l, resumo: this.descreve(l), titulo: 'Novo lançamento', fazer: () => this.incluir(l), feito: l.pago || this.ehCartao(l) ? 'Gravado.' : 'Agendado.' });
     }
     lembrarCategoria(l) {
@@ -285,15 +353,16 @@
           this.d.lancamentos.forEach(l => { if (!l.pago && l.pagamento === 'Crédito' && (l.compra || l.data > h)) { delete l.semFatura; this.noCartao(l); } });
         } });
     }
+    semMeta() { const L = this.d.metas || []; return this.r(L.length ? 'Não achei essa meta. Você tem: ' + L.map(m => m.nome).join(', ') + '.' : 'Você ainda não tem metas. Diga, por exemplo: quero juntar cinco mil reais para a viagem até julho.'); }
     // Vários lançamentos em uma frase só, confirmados juntos.
     proporVarios(fs, texto) {
       const cs = fs.map(f => I.interpretar(f, this.hoje)), ops = [];
       if (!cs.every(c => (c.acao === 'lancar' || c.acao === 'pagar') && c.lanc)) return null;
-      for (const c of cs) {
-        const l = c.lanc; if (!l.descricao) l.descricao = l.categoria;
+      for (const [i, c] of cs.entries()) {
+        const l = this.ligarMeta(c.lanc, fs[i]); if (!l.descricao) l.descricao = l.categoria;
         if (!l.valor || l.semData) return this.r('Não entendi ' + (l.valor ? 'o dia' : 'o valor') + ' de ' + l.descricao + '. Fale um lançamento por vez.');
         if (this.faltaCartao(l)) return this.perguntarCartao(() => this.comando(texto), () => { this.semCartao = true; });
-        const b = c.acao === 'pagar' && this.baixa(c);
+        const b = c.acao === 'pagar' ? this.baixa(c) : this.programado(l);
         if (b && ops.some(o => o.conta === b.conta)) return this.r('As duas partes parecem ser da mesma conta. Fale um pagamento por vez.');
         if (b) { ops.push({ resumo: b.resumo, tipo: b.conta.tipo, descricao: b.conta.descricao, valor: b.valor, conta: b.conta, fazer: b.fazer }); continue; }
         this.lembrarCategoria(l); ops.push({ resumo: this.descreve(l), tipo: l.tipo, descricao: l.descricao, valor: l.valor, categoria: l.categoria, fazer: () => this.incluir(l), agenda: !l.pago && !this.ehCartao(l) });
@@ -346,7 +415,7 @@
     // "g" junta o que nasceu da mesma fala; o maior g é o último lançamento falado.
     incluir(l) { const g = this.d.seq; this._incluir(l); this.d.lancamentos.forEach(x => { if (x.id >= g) x.g = g; }); }
     _incluir(l) {
-      const base = { tipo: l.tipo, descricao: l.descricao, categoria: l.categoria, pagamento: l.pagamento };
+      const base = { tipo: l.tipo, descricao: l.descricao, categoria: l.categoria, pagamento: l.pagamento, ...(l.meta ? { meta: l.meta } : {}) };
       if (l.auto && !l.pago) base.auto = true;
       if (l.rec) {
         const f = { id: this.d.seq++, ...base, valor: l.valor, dia: l.fixa, u: l.rec.u, n: l.rec.n, proximo: l.data };
@@ -363,14 +432,14 @@
     executar(p) {
       this.pend = null;
       const antes = JSON.stringify(this.d), havia = this.alertas().map(a => a.chave);
-      p.fazer();
+      p.fazer(); const feito = typeof p.feito === 'function' ? p.feito() : p.feito;
       if (!this.gravar(this.d)) { this.d = JSON.parse(antes); return this.r('Não consegui gravar no aparelho. Nada foi alterado.', { erro: true }); }
       if (p.desfaz) this.hist.pop(); else { this.hist.push(antes); if (this.hist.length > 20) this.hist.shift(); }
       // Avisa em voz alta só o que esta gravação acabou de provocar.
       const novos = p.desfaz || p.semAviso ? [] : this.alertas().filter(a => !havia.includes(a.chave) && a.chave !== 'vence');
       const seq = p.seguir && p.seguir();
-      if (seq) return { ...seq, fala: p.feito + ' ' + seq.fala, gravou: true };
-      return this.r(p.feito + (novos.length ? ' Atenção: ' + novos.map(a => a.texto).join('. ') + '.' : ''), { gravou: true, alerta: novos.length > 0 });
+      if (seq) return { ...seq, fala: feito + ' ' + seq.fala, gravou: true };
+      return this.r(feito + (novos.length ? ' Atenção: ' + novos.map(a => a.texto).join('. ') + '.' : ''), { gravou: true, alerta: novos.length > 0 });
     }
     proporNome(nome) {
       return this.propor({ tipo: 'nome', nome, titulo: 'Seu nome', resumo: 'Vou chamar você de ' + nome, feito: 'Prazer, ' + nome + '!', fazer: () => { this.d.nome = nome; } });
@@ -385,7 +454,7 @@
       if (!pal.length && !alvo.valor) return null;
       const h = iso(this.hoje);
       const c = ls.filter(l => {
-        const t = norm(l.descricao + ' ' + l.categoria);
+        const t = norm(l.descricao + ' ' + l.categoria + (l.meta && this.meta(l.meta) ? ' ' + this.meta(l.meta).nome : ''));
         return (!alvo.valor || l.valor === alvo.valor) && pal.every(w => t.includes(w));
       });
       const dist = l => Math.abs(I.deIso(l.compra || l.data) - I.deIso(h));
@@ -412,6 +481,14 @@
         if (!dt) return this.r('Não entendi o dia. Diga, por exemplo, dia quinze, ou sexta-feira que vem. Ou diga cancelar.', { ouvir: true });
         p.l.data = dt.data; p.l.semData = false; return this.proporLanc(p.l);
       }
+      if (p.tipo === 'metaValor') {
+        const v = I.acharValor(norm(t)); if (!v) return this.r('Não entendi o valor. Diga, por exemplo, cinco mil reais. Ou diga cancelar.', { ouvir: true });
+        p.c.valor = v.valor; return this.proporMeta(p.c);
+      }
+      if (p.tipo === 'metaNome') {
+        const x = I.lerMeta(texto.replace(/^é\s+/i, ''), this.hoje); if (!x.nome) return this.r('Não entendi. Diga só o nome da meta, por exemplo: viagem.', { ouvir: true });
+        p.c.nome = x.nome; p.c.prazo = p.c.prazo || x.prazo; return this.proporMeta(p.c);
+      }
       if (p.tipo === 'cartao') {
         if (/^(pular?|pula|depois|nao sei|agora nao|sem fatura)\b/.test(n)) { p.pular(); return p.seguir(); }
         const x = I.diasCartao(texto), vence = x.vence || (p.fecha && x.so) || (!x.fecha && x.so), fecha = x.fecha || p.fecha;
@@ -430,6 +507,14 @@
         const novo = I.lerNome(texto.replace(/^(não|nao)[, ]+/i, '').replace(/^(o )?(meu )?nome é\s+/i, '').replace(/^(é|foi|me chame de|me chamo)\s+/i, ''), p.nome);
         if (novo && novo !== p.nome) return this.proporNome(novo);
         return this.r(novo ? 'Ouvi ' + novo + ' de novo. Diga a letra que muda, por exemplo, com ípsilon. Ou soletre.' : 'Não entendi a grafia. Soletre letra por letra.', { ouvir: true });
+      }
+      if (p.tipo === 'meta') {
+        const x = I.lerMeta(texto.replace(/^(não|nao)[, ]+/i, '').replace(/^(o )?nome (é )?/i, ''), this.hoje), so = !x.valor && !x.prazo && x.nome;
+        if (x.valor || x.prazo || so) return this.proporMeta({ nome: so ? x.nome : p.c.nome, valor: x.valor || p.c.valor, prazo: x.prazo || p.c.prazo });
+      }
+      if (p.tipo === 'lancar' && (p.l.tipo === 'guardar' || p.l.tipo === 'resgatar')) {
+        const m = this.acharMeta(n); if (m) { p.l.meta = m.id; return this.reapresentar(p.l); }
+        if (/\bsem meta\b/.test(n)) { delete p.l.meta; return this.reapresentar(p.l); }
       }
       if (p.tipo === 'varios') return this.r('Diga sim para gravar todos, ou não para descartar e falar um por vez.', { ouvir: true });
       if (p.tipo !== 'lancar') return this.r('Não entendi. Diga sim para confirmar ou não para cancelar.', { ouvir: true });
@@ -469,8 +554,18 @@
     reapresentar(l) { const c = l.categoria; l.categoriaDita = true; l.categoria = c; const r = this.proporLanc(l); return Object.assign(r, { fala: 'Corrigi. ' + r.fala }); }
 
     comando(texto) {
+      texto = this.comMeta(texto); const nt = norm(texto), qm = this.acharMeta(nt);
+      if (qm && /^(quanto|como|qual|quando|em quanto tempo)\b/.test(nt) && /\b(saldo|falta\w*|juntei|guardei|guardad[oa]|tenho|metas?|esta|vai|anda|cheg\w*|alcanc\w*|complet\w*)\b/.test(nt) && !/\b(gast|pag|fatura|parcela|saldo(?! d[aeo]))/.test(nt)) return this.r(this.contaMeta(qm), { tela: 'inicio' });
+      const v0 = I.acharValor(norm(I.numerizar(texto)));
+      if (/^(passei|transferi|mandei|coloquei)\b.*\bd[ao] .*\b(para|pra) /.test(nt)) {
+        const i = nt.search(/ (para|pra) (?!.* (para|pra) )/), de = this.acharMeta(nt.slice(0, i)), pa = this.acharMeta(nt.slice(i));
+        if (de && pa && de !== pa && v0) { const q = brl(v0.valor); return this.proporVarios(['resgatei ' + q + ' da meta ' + de.nome, 'guardei ' + q + ' na meta ' + pa.nome], texto); }
+      }
+      // Gastar o dinheiro da meta: sai da meta e vira despesa; o saldo da conta fica igual.
+      if (qm && v0 && /^(ja )?(gastei|paguei|comprei)\b.*\b(d[ao]|com a) meta\b/.test(nt)) return this.proporVarios(['resgatei ' + brl(v0.valor) + ' da meta ' + qm.nome, texto.replace(/\bmeta\s+/i, '')], texto);
       const fs = !/^(corrig|corrij|mud|alter|troc|edit|apag|exclu|remov|quant|qual|quais|adi|cancel)/.test(norm(texto)) && I.separar(texto, this.hoje);
       const vs = fs && this.proporVarios(fs, texto); if (vs) return vs;
+      if (/^(ja )?(gastei|paguei|comprei|recebi|ganhei|guardei)\b.* e (depois |tambem )?(gastei|paguei|comprei|recebi|ganhei|guardei)\b/.test(nt)) return this.r('Ouvi mais de um lançamento e não entendi todos os valores. Fale um por vez.');
       const c = I.interpretar(texto, this.hoje), d = this.d;
       switch (c.acao) {
         case 'nada': return this.r('Tudo bem.');
@@ -479,7 +574,7 @@
         case 'nome':
           if (c.apagar) return this.propor({ titulo: 'Apagar nome', resumo: 'Apagar o seu nome do aplicativo', feito: 'Nome apagado.', fazer: () => { d.nome = ''; } });
           { const nome = I.lerNome(c.falado, d.nome); return nome ? this.proporNome(nome) : this.r('Não entendi o nome. Diga, por exemplo: meu nome é Maria. Ou soletre.'); }
-        case 'lancar': return this.proporLanc(c.lanc);
+        case 'lancar': return this.proporLanc(this.ligarMeta(c.lanc, texto));
         case 'desfazer': {
           if (!this.hist.length) return this.r('Não há nada para desfazer desde que o aplicativo foi aberto.');
           return this.propor({ titulo: 'Desfazer', desfaz: true, resumo: 'Vou desfazer a última gravação', feito: 'Desfeito.', fazer: () => { this.d = JSON.parse(this.hist[this.hist.length - 1]); } });
@@ -495,9 +590,27 @@
           if (!vence) { const x = this.perguntarCartao(() => this.r('Pronto.'), () => {}); this.pend.fecha = c.fecha; x.fala = 'Fecha no dia ' + c.fecha + '. E que dia vence?'; return x; }
           return this.proporCartao(c.fecha || at.fecha, vence);
         }
-        case 'guardado': return this.propor({ titulo: 'Poupança', resumo: 'Anotar que você tem ' + brl(c.valor) + ' na poupança, sem mexer no saldo da conta', feito: 'Poupança gravada.', fazer: () => { d.guardado = (d.guardado || 0) + c.valor - this.guardado(); } });
+        case 'guardado': {
+          const m = this.acharMeta(nt); if (/\bmeta\b/.test(nt) && !m) return this.semMeta();
+          if (m) return this.propor({ titulo: 'Meta', resumo: 'Anotar que você já tem ' + brl(c.valor) + ' na meta ' + m.nome + ', sem mexer no saldo da conta', feito: () => 'Gravado. ' + this.contaMeta(this.meta(m.id)),
+            fazer: () => { const x = c.valor - this.naMeta(m.id); m.base += x; d.guardado = (d.guardado || 0) + x; } });
+          return this.propor({ titulo: 'Poupança', resumo: 'Anotar que você tem ' + brl(c.valor) + ' na poupança, sem mexer no saldo da conta', feito: 'Poupança gravada.', fazer: () => { d.guardado = (d.guardado || 0) + c.valor - this.guardado(); } });
+        }
+        case 'meta': return this.proporMeta(c);
+        case 'metaDia': return this.r('Em que dia do mês? Diga a frase com o dia, por exemplo: guardar quinhentos reais todo dia cinco. Se for uma meta, diga: quero juntar cinco mil reais para a viagem.');
+        case 'corrigirMeta': {
+          const m = this.acharMeta(norm(c.alvo)) || (d.metas || []).length === 1 && d.metas[0]; if (!m) return this.semMeta();
+          if (!c.valor && !c.prazo && !c.nome) return this.r('Diga o novo valor ou prazo, como: mudar a meta ' + m.nome + ' para seis mil reais.');
+          return this.propor({ titulo: 'Mudar meta', resumo: 'Mudar a meta ' + m.nome + (c.nome ? ', que passa a se chamar ' + c.nome : '') + (c.valor ? ' de ' + brl(m.alvo) + ' para ' + brl(c.valor) : '') + (c.prazo ? ', com prazo até ' + this.mesAno(c.prazo) : ''), feito: () => 'Gravado. ' + this.contaMeta(this.meta(m.id)), fazer: () => { if (c.nome) m.nome = c.nome; if (c.valor) m.alvo = c.valor; if (c.prazo) m.prazo = c.prazo; } });
+        }
+        case 'apagarMeta': {
+          const m = this.acharMeta(norm(c.alvo)); if (!m) { if (c.categoria in d.limites) return this.comando('apagar limite ' + c.categoria); return this.semMeta(); }
+          const v = this.naMeta(m.id), h = iso(this.hoje), fx = d.fixas.some(f => f.meta === m.id);
+          return this.propor({ titulo: 'Apagar meta', resumo: 'Apagar a meta ' + m.nome + (v > 0 ? '. Os ' + brl(v) + ' continuam na poupança' : '') + (fx ? '. Os próximos depósitos programados para ela também saem' : ''), feito: 'Meta apagada.',
+            fazer: () => { d.metas = d.metas.filter(x => x.id !== m.id); d.fixas = d.fixas.filter(f => f.meta !== m.id); d.lancamentos = d.lancamentos.filter(l => !(l.meta === m.id && !l.pago)); d.lancamentos.forEach(l => { if (l.meta === m.id) delete l.meta; }); } });
+        }
+        case 'atalho': return this.r('Vou pedir ao celular para colocar o microfone na tela inicial. Confirme na janela que abrir.', { atalho: true });
         case 'saque': return this.r('Saque não muda seu saldo, porque o aplicativo soma a conta e o dinheiro da carteira. Nada foi gravado. Quando gastar, diga, por exemplo: gastei vinte reais no lanche em dinheiro.');
-        case 'meta': return this.r('Ainda não faço metas. Para separar dinheiro todo mês, diga, por exemplo: guardar quinhentos reais na poupança todo dia cinco.');
         case 'apagar': {
           const l = this.achar(c.alvo); if (!l) return this.r('Não achei esse lançamento.');
           const G = this.grupo(l), resumo = G.length > 1 ? 'Apagar as ' + G.length + ' parcelas de ' + l.descricao + ', total de ' + brl(G.reduce((s, x) => s + x.valor, 0)) : 'Apagar ' + this.descreve(l);
@@ -511,7 +624,7 @@
         case 'apagarLimite':
           if (!(c.categoria in d.limites)) return this.r('Não achei esse limite.');
           return this.propor({ titulo: 'Apagar limite', resumo: 'Apagar o limite de ' + c.categoria, feito: 'Limite apagado.', fazer: () => { delete d.limites[c.categoria]; } });
-        case 'apagarTudo': return this.propor({ titulo: 'Apagar tudo', duplo: true, resumo: 'Apagar todos os ' + d.lancamentos.length + ' lançamentos, limites e contas fixas', feito: 'Tudo apagado.', fazer: () => { this.d = Object.assign(NOVO(), { nome: d.nome || '' }); } });
+        case 'apagarTudo': return this.propor({ titulo: 'Apagar tudo', duplo: true, resumo: 'Apagar todos os ' + d.lancamentos.length + ' lançamentos, limites, metas e contas fixas', feito: 'Tudo apagado.', fazer: () => { this.d = Object.assign(NOVO(), { nome: d.nome || '' }); } });
         case 'limite':
           if (!c.valor || !c.categoria) return this.r('Diga o valor e a categoria, como: limite de oitocentos reais para mercado.');
           return this.propor({ titulo: 'Limite mensal', resumo: 'Limite de ' + brl(c.valor) + ' por mês para ' + c.categoria, feito: 'Limite gravado.', fazer: () => { d.limites[c.categoria] = c.valor; } });
@@ -576,7 +689,8 @@
         const x = this.podeGastar(), depois = x.depois ? ' Já separei ' + brl(x.depois) + ' para as contas até ' + this.dataFalada(x.ateDepois) + '.' : '';
         return this.r((x.porDia ? 'Você pode gastar até ' + brl(x.porDia) + ' por dia até ' + this.dataFalada(x.fim) + ', já contando o que está agendado.' : 'Pelo que está agendado, não sobra para gastar até ' + this.dataFalada(x.fim) + '.') + depois, { tela: 'inicio' });
       }
-      if (c.que === 'guardado') return this.r('Você tem ' + brl(this.guardado()) + ' na poupança.', { tela: 'inicio' });
+      if (c.que === 'metas') { const L = d => (d || []).map(m => this.contaMeta(m)); return (this.d.metas || []).length ? this.r(L(this.d.metas).join(' '), { tela: 'inicio' }) : this.semMeta(); }
+      if (c.que === 'guardado') return this.r('Você tem ' + brl(this.guardado()) + ' na poupança' + (this.metas().length ? ', sendo ' + this.metas().map(m => brl(m.tem) + ' para ' + m.nome).join(' e ') : '') + '.', { tela: 'inicio' });
       if (c.que === 'parcelas') { const L = this.parcelas(); return this.r(L.length ? L.map(x => x.descricao + ': ' + (x.n > 1 ? 'faltam ' + x.n + ' parcelas' : 'falta uma parcela') + ', ' + brl(x.valor)).join('. ') + '.' : 'Nenhuma parcela em aberto.', { tela: 'contas' }); }
       if (c.que === 'fatura') {
         if (!this.d.cartao) return this.r('Ainda não sei os dias do seu cartão. Diga, por exemplo: meu cartão fecha dia 25 e vence dia 5.');

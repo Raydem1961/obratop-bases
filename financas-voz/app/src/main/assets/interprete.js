@@ -222,15 +222,34 @@
   const V_REC = /\b(recebi|receber|recebimento|ganhei|entrou|caiu|vendi|receita|entrada|me pagou|me pagaram|depositaram|salario|reembols\w*|estorn\w*|cashback|devolv(?:eu|eram|ido)|rendimento|rendeu)\b/;
 
   // Dinheiro guardado não é gasto nem receita: 'guardar' sai do saldo e vai para a poupança, 'resgatar' volta.
-  const POUP = /\b(poupanca|cofrinho|caixinha|reserva de emergencia|minha reserva|investimentos?|cdb|tesouro)\b/;
+  const POUP = /\b(poupanca|cofrinho|caixinha|reserva de emergencia|minha reserva|investimentos?|cdb|tesouro|metas?)\b/;
   function poupanca(n) {
+    if (POUP.test(n) && /\b(transfer|pass|mand|coloq|bot|deposit)\w+\b.*\bd[ao] .*\b(?:para|pra|na|no) (?:a |o )?(?:minha |meu )?(?:conta|saldo|carteira|banco)\b/.test(n)) return 'resgatar';
     if (/\b(resgat\w+|tirei|tirar|saquei|retirei|peguei)\b/.test(n) && (POUP.test(n) || /^resgat/.test(n))) return 'resgatar';
-    if (/^(?:ja |agendar |agende |programar |programe )?(guardei|guardar|guarde|guarda|poupei|poupar)\b/.test(n)) return 'guardar';
+    if (/^(?:ja |agendar |agende |programar |programe )?(guardei|guardar|guarde|guarda|poupei|poupar|separei)\b/.test(n)) return 'guardar';
     if (POUP.test(n) && /\b(transfer\w+|deposit(?:ei|ar)|apliquei|aplicar|investi|investir|coloquei|colocar|botei|juntei|economizei|mandei|passei)\b/.test(n)) return 'guardar';
     return null;
   }
 
-  // "fecha dia 25 e vence dia 5" -> { fecha: 25, vence: 5 }
+  // Prazo de uma meta: "até dezembro", "até o fim do ano", "até 15 de março", "em 10 meses". Devolve o último dia.
+  function acharPrazo(n, hoje) {
+    const tr = m => ({ ini: m.index, fim: m.index + m[0].length }), Y = hoje.getFullYear(), M = hoje.getMonth(); let m;
+    if ((m = n.match(new RegExp('\\b(?:ate|para|pra) (?:o )?(?:fim (?:do |de |desse |deste )?|final (?:do |de )?|mes de )?(ano que vem|ano|' + MESES.join('|') + ')(?: (?:de |do ano de )?(\\d{4}))?\\b')))) {
+      if (/^ano/.test(m[1])) return { data: iso(new Date(m[2] ? +m[2] : Y + (/vem/.test(m[1]) ? 1 : 0), 12, 0)), ...tr(m) };
+      const k = MESES.indexOf(m[1]); return { data: iso(new Date(m[2] ? +m[2] : Y + (k < M ? 1 : 0), k + 1, 0)), ...tr(m) };
+    }
+    if ((m = n.match(/\b(?:em|daqui a|por|durante) (\d{1,3}|um|uma) (mes|meses|anos?)\b/))) return { data: somaMes(iso(hoje), (+m[1] || 1) * (/^ano/.test(m[2]) ? 12 : 1)), ...tr(m) };
+    if ((m = n.match(/\bate (?:o )?/))) { const d = acharData(n.slice(m.index + m[0].length), hoje, true); if (d && d.ini === 0) return { data: d.data, ini: m.index, fim: m.index + m[0].length + d.fim }; }
+    return null;
+  }
+  // "quero juntar 5 mil para a viagem até julho" -> { nome, valor, prazo }
+  function lerMeta(texto, hoje) {
+    const t = numerizar(texto), n = norm(t), pz = acharPrazo(n, hoje), resto = pz ? apagaTrechos(n, [pz]) : n, v = acharValor(resto);
+    const nome = apagaTrechos(t, [pz, v]).split(/\u0001+/).map(x => limpar(x.replace(/(^|\s)(eu|quero|preciso|juntar|guardar|economizar|poupar|criar|crie|cria|definir|fazer|nova|minha|meta|metas|economia|dinheiro|grana|comprar|chamada)(?=\s|$)/gi, ' ').replace(/(^|\s)(eu|quero|preciso|juntar|guardar|economizar|poupar|criar|crie|cria|definir|fazer|nova|minha|meta|metas|economia|dinheiro|grana|comprar|chamada)(?=\s|$)/gi, ' '))).filter(Boolean).join(' ');
+    return { nome: maiuscula(nome).slice(0, 40), valor: v ? v.valor : null, prazo: pz ? pz.data : null };
+  }
+
+  // "fecha dia 25 e vence dia 5\" -> { fecha: 25, vence: 5 }
   function diasCartao(texto) {
     const n = norm(numerizar(texto)).replace(/\bprimeiro\b/g, '1'), d = re => { const m = n.match(re); return m && +m[1] >= 1 && +m[1] <= 31 ? +m[1] : null; };
     return { fecha: d(/\bfech\D{0,40}?(\d{1,2})\b/), vence: d(/\b(?:vence|vencimento|vencer|pago|pagar)\D{0,40}?(\d{1,2})\b/), so: d(/^(?:(?:no |o |todo )?dia )?(\d{1,2})$/) };
@@ -433,9 +452,19 @@
     if (/^(apaga|apague|apagar|exclui|exclua|excluir|remove|remova|remover|deleta|delete|deletar|cancela|cancele|cancelar)\b/.test(n)) {
       const resto = t.replace(/^\S+\s*/, ''), rn = norm(resto);
       if (/^(tudo|todos os dados|todos os lancamentos)$/.test(rn)) return { acao: 'apagarTudo' };
+      if (/\bmeta\b/.test(rn)) return { acao: 'apagarMeta', alvo: rn, categoria: nomeCategoria(resto.replace(/\bmeta\b/i, ''), 'despesa') };
       if (/\b(limite|orcamento|meta)\b/.test(rn)) return { acao: 'apagarLimite', categoria: nomeCategoria(resto.replace(/\b(limite|orçamento|orcamento|meta)\b/i, ''), 'despesa') };
       if (/\b(fix[oa]|mensal|recorrente)\b/.test(rn)) return { acao: 'apagarFixa', alvo: alvoDe(resto.replace(/\b(recorrente)\b/i, '')) };
       return { acao: 'apagar', alvo: alvoDe(resto) };
+    }
+    if (/^(corrig|corrij|mud|alter|troc|troque|aument|diminu)\w* .*\bmeta\b/.test(n)) {
+      const i = Math.max(n.lastIndexOf(' para '), n.lastIndexOf(' pra ')); if (i < 0) return { acao: 'corrigirMeta', alvo: n };
+      const nv = n.slice(i).replace(/^ (para|pra) (o |a )?/, ''), alvo = n.slice(0, i);
+      if (/\bnome\b/.test(alvo)) return { acao: 'corrigirMeta', alvo, nome: maiuscula(limpar(t.slice(n.length - nv.length))) };
+      // "agosto" ou "15 de março" é só o prazo; "7 mil até dezembro" é valor e prazo.
+      const so = acharPrazo('ate ' + nv, hoje); if (so && so.ini === 0 && so.fim === nv.length + 4) return { acao: 'corrigirMeta', alvo, prazo: so.data };
+      const pz = acharPrazo(nv, hoje), v = acharValor(pz ? apagaTrechos(nv, [pz]) : nv);
+      return { acao: 'corrigirMeta', alvo, valor: v && v.valor, prazo: pz && pz.data };
     }
     if (/^(corrig|corrij|mud[ae]|alter[ae]|troc|troque|edit)/.test(n)) {
       const i = Math.max(n.lastIndexOf(' para '), n.lastIndexOf(' pra '));
@@ -453,15 +482,23 @@
     if (/^(adi[ae]|adiar|antecip|remarc|reagend)/.test(n) && (m = t.match(/ (para|pra) /i)))
       return { acao: 'corrigir', campo: 'data', aberta: true, alvo: alvoDe(t.slice(0, m.index).replace(/^\S+\s*/, '')), novo: t.slice(m.index + m[0].length) };
     if (/^(ajuda|comandos|o que (eu )?posso)/.test(n)) return { acao: 'tela', tela: 'ajuda' };
-    if ((m = n.match(/^(?:abr\w*|ir para|mostr\w*|ver)\b.*\b(inicio|resumo|lancamentos|extrato|contas|agenda|calendario|comandos|ajuda)\b/)))
-      return { acao: 'tela', tela: { inicio: 'inicio', resumo: 'inicio', lancamentos: 'lancamentos', extrato: 'lancamentos', contas: 'contas', agenda: 'contas', calendario: 'contas', comandos: 'ajuda', ajuda: 'ajuda' }[m[1]] };
+    if ((m = n.match(/^(?:abr\w*|ir para|mostr\w*|ver)\b.*\b(inicio|resumo|lancamentos|extrato|contas|agenda|calendario|metas?|comandos|ajuda)\b/)))
+      return { acao: 'tela', tela: { inicio: 'inicio', meta: 'inicio', metas: 'inicio', resumo: 'inicio', lancamentos: 'lancamentos', extrato: 'lancamentos', contas: 'contas', agenda: 'contas', calendario: 'contas', comandos: 'ajuda', ajuda: 'ajuda' }[m[1]] };
     const verboInicial = /^(gastei|paguei|comprei|recebi|ganhei)\b/.test(n);
-    const pergunta = /^(quanto|quanta|qual|quais|me (diga|fala|mostra)|mostr|resumo|total|saldo$|meu saldo$|o que|tem conta)/.test(n);
+    const pergunta = /^(quanto|quanta|qual|quais|como (?:esta|estao|vai|vao|anda|andam)|em quanto tempo|me (diga|fala|mostra)|mostr|resumo|total|saldo$|meu saldo$|o que|tem conta)/.test(n);
     if (/^quando\b.*\b(fatura|cartao)\b/.test(n)) return { acao: 'consulta', que: 'fatura' };
-    if (/^quero (economizar|guardar|juntar|poupar)\b/.test(n)) return { acao: 'meta' };
+    if (/\b(atalho|botao|microfone)\b.*\btela inicial\b/.test(n)) return { acao: 'atalho' };
+    const quer = n.match(/^(?:eu )?(?:quero|preciso) (economizar|guardar|juntar|poupar)\b/);
+    if (quer) {
+      const l = lancamento(texto.replace(/^\s*(?:eu\s+)?(?:quero|preciso)\s+\S+/i, 'guardar'), hoje);
+      if (l.rec) return /\b(todo|toda|dia)\b/.test(n) ? { acao: 'lancar', lanc: l } : { acao: 'metaDia' };
+      return { acao: 'meta', ...lerMeta(texto, hoje) };
+    }
+    if (!pergunta && /^(?:(?:criar|crie|cria|definir|fazer|nova|minha|colocar) )*(?:uma |a )?(?:nova )?meta\b/.test(n) && !/\b(gast\w*|limite|por mes|mensal)\b/.test(n)) return { acao: 'meta', ...lerMeta(texto, hoje) };
     if (pergunta) {
       const p = periodo(n, hoje);
       if (/\b(posso|da (?:pra|para)|consigo)\b.*\bgast/.test(n)) return { acao: 'consulta', que: 'podeGastar' };
+      if (/\bmetas?\b/.test(n)) return { acao: 'consulta', que: 'metas', texto: n };
       if (/\bparcelas?\b/.test(n)) return { acao: 'consulta', que: 'parcelas' };
       if (/\bfaturas?\b/.test(n) || /\bcartao\b/.test(n) && !/\bdebito\b/.test(n)) return { acao: 'consulta', que: 'fatura' };
       if (POUP.test(n) || /\bguardad[oa]\b/.test(n)) return { acao: 'consulta', que: 'guardado' };
@@ -489,7 +526,7 @@
     const v = acharValor(n);
     if (v && POUP.test(n) && /\b(tenho|saldo)\b/.test(n)) return { acao: 'guardado', valor: v.valor };
     if (!poupanca(n) && /^(?:ja )?(saquei|(?:fiz|fazer) (?:um )?saque|saque|(?:tirei|retirei|peguei)\b.*\b(?:caixa|banco|conta)\b)/.test(n)) return { acao: 'saque' };
-    if (!verboInicial && /\b(limite|orcamento|meta)\b/.test(n)) {
+    if (!verboInicial && !poupanca(n) && /\b(limite|orcamento|meta)\b/.test(n)) {
       const c = apagaTrechos(t, [v]).split(/\u0001+/).join(' ').replace(/\b(definir|defina|colocar|criar|limite|orçamento|orcamento|meta|gastar|gastos|mês|mes|por)\b/gi, ' ');
       return { acao: 'limite', valor: v && v.valor, categoria: nomeCategoria(c, 'despesa') };
     }
@@ -506,10 +543,10 @@
       return { acao: 'pagar', alvo, lanc: l, metade, parte: parte || /^(ja )?(paguei|recebi) (?:so |apenas )?(?:r\$ )?\d[\d.,]*(?: reais| real)?(?: e \d{2}(?: centavos)?)? d[ao]s? /.test(n) };
     }
     const soNome = !l.valor && !l.semData && !l.moeda && !poupanca(n) && !/^(agend|program)/.test(n) && !V_DESP.test(n) && !V_REC.test(n);
-    if (soNome) return { acao: 'desconhecido' };
+    if (soNome || POUP.test(n) && !poupanca(n) && !V_DESP.test(n) && !V_REC.test(n)) return { acao: 'desconhecido' };
     return { acao: 'lancar', lanc: l };
   }
 
-  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, separar, diasCartao, lerNome, grafias, limpar, maiuscula, iso, deIso, somaMes, somaDia, diaNoMes, MESES };
+  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, separar, lerMeta, acharPrazo, poupanca, POUP, diasCartao, lerNome, grafias, limpar, maiuscula, iso, deIso, somaMes, somaDia, diaNoMes, MESES };
   if (typeof module !== 'undefined') module.exports = API; else raiz.Interprete = API;
 })(this);

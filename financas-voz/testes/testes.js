@@ -255,7 +255,7 @@ t('poupança não é gasto', () => {
 t('devolução, outra moeda, saque e meta', () => {
   const s = novo(); s.f('estorno de 50 reais do mercado', 'sim'); s.f('Pedro me devolveu 100 reais', 'sim'); a.equal(s.a.saldo(), 15000); a.deepEqual(s.a.d.lancamentos.map(l => l.descricao), ['Estorno mercado', 'Pedro']);
   a.match(s.f('gastei 15 dólares no jogo').fala, /em reais/); a.match(s.f('15 dólares').fala, /Não entendi/); s.f('80 reais', 'sim'); a.equal(s.a.saldo(), 7000);
-  const g = s.grav; a.match(s.f('saquei 100 reais no caixa eletrônico').fala, /não muda seu saldo/); a.match(s.f('quero economizar 1000 reais por mês').fala, /metas/); a.equal(s.a.pend, null); a.equal(s.grav, g);
+  const g = s.grav; a.match(s.f('saquei 100 reais no caixa eletrônico').fala, /não muda seu saldo/); a.match(s.f('quero economizar 1000 reais por mês').fala, /que dia do mês/); a.equal(s.a.pend, null); a.equal(s.grav, g);
 });
 t('o último é o último falado', () => {
   const s = novo(); s.f('aluguel de 1500 todo dia 5', 'sim', 'gastei 45 no mercado', 'sim'); const dep = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => true, () => new Date(2027, 1, 1));
@@ -269,4 +269,34 @@ t('quanto posso gastar por dia', () => {
   s.f('aluguel de 1500 todo dia 5', 'sim'); a.match(s.f('quanto posso gastar por dia').fala, /56,25 por dia até 31 de dezembro.*Já separei R\$ 1\.500,00 para as contas até 10 de janeiro/);
   const z = novo(); z.f('meu saldo é 900 reais', 'sim', 'aluguel de 450 todo dia 5', 'sim'); a.equal(z.a.podeGastar().porDia, 5000); z.f('recebo', 'recebimento de 450 todo dia 4', 'sim'); a.equal(z.a.podeGastar().porDia, 10000);
   s.f('agendar pagamento de 2000 do carro para dia 24', 'sim'); a.match(s.f('quanto ainda posso gastar').fala, /não sobra/);
+});
+
+t('metas: criar, guardar, acompanhar', () => {
+  for (const [f, e] of [['quero juntar 5 mil para a viagem até julho', ['Viagem', 500000, '2027-07-31']], ['criar meta de 5000 reais para viagem ao Chile', ['Viagem ao Chile', 500000, null]], ['meta viagem 5 mil até o fim do ano que vem', ['Viagem', 500000, '2027-12-31']],
+    ['quero economizar 2000 reais para comprar uma bicicleta em 10 meses', ['Bicicleta', 200000, '2027-10-23']], ['criar meta de viagem de 5000 reais', ['Viagem', 500000, null]], ['nova meta carro novo 30 mil até dezembro de 2028', ['Carro', 3000000, '2028-12-31']], ['quero guardar 1000 para o Natal até dezembro', ['Natal', 100000, '2026-12-31']]]) {
+    const s = novo(); s.f(f); a.ok(s.a.pend && s.a.pend.c, f); a.equal(s.grav, 0); s.f('sim'); const m = s.a.d.metas[0]; a.deepEqual([m.nome, m.alvo, m.prazo || null], e, f); a.ok(valido(s.a.d)); }
+  const s = novo(); s.f('meu saldo inicial é 3000', 'sim'); a.match(s.f('quero juntar 5 mil para a viagem até julho').fala, /714,29 por mês/); s.f('sim');
+  a.match(s.f('guardei 500 para a viagem').fala, /para a meta Viagem/); a.match(s.f('sim').fala, /Viagem está em 10% da meta, faltam R\$ 4\.500,00/); a.equal(s.a.saldo(), 250000); a.equal(s.a.guardado(), 50000);
+  s.f('coloquei 100 na viagem', 'sim', 'guardei 200 na poupança', 'sim'); const id = s.a.d.metas[0].id; a.equal(s.a.naMeta(id), 60000); a.equal(s.a.guardado(), 80000);
+  s.f('tirei 50 da viagem', 'sim'); a.equal(s.a.naMeta(id), 55000); s.f('já tenho 1000 reais na meta viagem', 'sim'); a.equal(s.a.naMeta(id), 100000); a.equal(s.a.guardado(), 120000); a.equal(s.a.saldo(), 225000);
+  for (const q of ['quanto falta para a viagem', 'como está a meta da viagem', 'quais são minhas metas', 'como estão as metas']) a.match(s.f(q).fala, /R\$ 1\.000,00 de R\$ 5\.000,00, 20%. Faltam R\$ 4\.000,00/, q);
+  s.f('mudar a meta viagem para 6 mil', 'sim'); a.equal(s.a.d.metas[0].alvo, 600000); s.f('mudar o prazo da meta viagem para agosto', 'sim'); a.equal(s.a.d.metas[0].prazo, '2027-08-31'); a.equal(s.a.d.metas[0].alvo, 600000);
+  a.match(s.f('guardei 5000 para a viagem', 'sim').fala, /Parabéns/); a.match(s.f('apagar meta viagem').fala, /6\.000,00 continuam na poupança/); s.f('sim'); a.equal(s.a.guardado(), 620000); a.equal(s.a.d.metas.length, 0); s.f('desfazer', 'sim'); a.equal(s.a.naMeta(id), 600000); a.ok(valido(s.a.d));
+});
+t('metas: perguntas, depósito programado e correções', () => {
+  const s = novo(); a.match(s.f('quero juntar 3 mil reais').fala, /Para que é/); a.match(s.f('viagem').fala, /Meta Viagem, juntar R\$ 3\.000,00/); a.match(s.f('até julho').fala, /julho de 2027/); a.match(s.f('4 mil').fala, /4\.000,00/); s.f('sim'); a.deepEqual([s.a.d.metas[0].alvo, s.a.d.metas[0].prazo], [400000, '2027-07-31']);
+  s.f('criar meta para carro'); a.match(s.f('10 mil').fala, /Meta Carro/); s.f('sim'); a.match(s.f('criar meta carro 5 mil').fala, /já tem a meta/);
+  s.f('guardar 300 reais para a viagem todo dia 28', 'sim'); const v = s.a.d.metas[0]; a.equal(s.a.andamento(v).chega, '2028-01-28'); a.equal(s.a.saldoEm('2026-12-31'), -30000);
+  a.match(s.f('guardei 300 para a viagem').fala, /programado para 28 de dezembro/); s.f('sim'); a.equal(s.a.naMeta(v.id), 30000); a.equal(s.a.saldoEm('2026-12-31'), -30000); a.match(s.f('corrigir o último para 350 reais').fala, /300,00 para R\$ 350,00/); s.f('não');
+  s.f('guardei 100 na poupança'); a.match(s.f('para o carro').fala, /meta Carro/); s.f('sim'); a.equal(s.a.naMeta(s.a.d.metas[1].id), 10000);
+  a.match(s.f('guardei 50 para o carro e gastei 30 no almoço').fala, /para a meta Carro.*Almoço/); s.f('sim'); a.equal(s.a.naMeta(s.a.d.metas[1].id), 15000);
+  a.match(s.f('tirei 900 da meta carro').fala, /só há R\$ 150,00/); s.f('não'); a.match(s.f('quanto tenho na poupança').fala, /450,00 na poupança, sendo R\$ 300,00 para Viagem e R\$ 150,00 para Carro/);
+  s.f('gastei 80 com viagem', 'sim'); a.equal(s.a.naMeta(v.id), 30000); s.f('apagar meta viagem', 'sim'); a.equal(s.a.d.fixas.length, 0); a.equal(s.a.planejados('2028-01-01').length, 0);
+  a.match(novo().f('quais são minhas metas').fala, /ainda não tem metas/); a.match(s.f('limite de 800 reais para mercado').fala, /Limite de/); s.f('sim'); a.match(s.f('quanto falta do limite de mercado').fala, /restam/); a.ok(s.f('colocar o microfone na tela inicial').atalho);
+  const z = novo(); z.f('meu saldo é 3000', 'sim', 'criar meta viagem 5 mil', 'sim', 'criar meta carro 30 mil', 'sim', 'guardei 500 para a viagem', 'sim', 'guardei 400 na poupança', 'sim'); const [vi, ca] = z.a.d.metas.map(m => m.id);
+  z.f('transferi 300 da poupança para a conta', 'sim'); a.deepEqual([z.a.saldo(), z.a.guardado()], [240000, 60000]); z.f('passei 100 da viagem para o carro', 'sim'); a.deepEqual([z.a.saldo(), z.a.naMeta(vi), z.a.naMeta(ca)], [240000, 40000, 10000]);
+  z.f('gastei 300 da meta viagem', 'sim'); a.deepEqual([z.a.saldo(), z.a.naMeta(vi), z.a.painel('2026-12').saidas], [240000, 10000, 30000]); z.f('transferi 50 da meta viagem para a conta', 'sim'); a.deepEqual([z.a.saldo(), z.a.naMeta(vi)], [245000, 5000]);
+  z.f('aumentar a meta viagem para 7 mil até dezembro de 2027', 'sim'); a.deepEqual([z.a.d.metas[0].alvo, z.a.d.metas[0].prazo], [700000, '2027-12-31']); z.f('mudar o prazo da meta viagem para 15 de março', 'sim'); a.deepEqual([z.a.d.metas[0].alvo, z.a.d.metas[0].prazo], [700000, '2027-03-15']);
+  z.f('mudar o nome da meta viagem para férias', 'sim'); a.equal(z.a.d.metas[0].nome, 'Férias'); a.match(z.f('qual o saldo da meta férias').fala, /50,00 de/); a.match(z.f('paguei a luz e guardei 100 para o carro').fala, /um por vez/); a.equal(z.a.pend, null); a.equal(z.f('ver metas').tela, 'inicio');
+  a.ok(!valido({ ...s.a.d, metas: [{ id: 1, nome: 'x', alvo: 0, base: 0 }] }));
 });

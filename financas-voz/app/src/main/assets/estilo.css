@@ -63,6 +63,8 @@ button:active { opacity: .82; }
 .trilho { height: 8px; border-radius: 4px; background: var(--trilho); margin: 6px 0 4px; overflow: hidden; }
 .trilho i { display: block; height: 100%; background: var(--traco); border-radius: 0 4px 4px 0; min-width: 2px; }
 .trilho i.estouro { background: var(--estouro); }
+.trilho i.meta { background: #d9b648; } .trilho i.cheia { background: var(--rec); }
+.atalho { margin-bottom: 8px; } .atalho button { width: 100%; margin-top: 12px; text-align: center; background: var(--voz); color: var(--voz-tinta); font-weight: 600; }
 .trilho i.nada { min-width: 0; }
 .trilho.claro { background: rgb(107 42 16 / .16); } .trilho.claro i { background: var(--medida); }
 

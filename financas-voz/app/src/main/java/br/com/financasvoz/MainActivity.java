@@ -6,7 +6,10 @@ import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.graphics.Insets;
+import android.graphics.drawable.Icon;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
@@ -44,6 +47,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Locale;
 
 /** Mostra a tela (assets/index.html) e oferece a ela voz, fala e gravação no aparelho. */
@@ -51,12 +55,13 @@ public class MainActivity extends Activity {
     private static final int PEDE_MICROFONE = 1, EXPORTA = 2, IMPORTA = 3, PEDE_AVISOS = 4;
     private static final int LIMITE_ARQUIVO = 20 * 1024 * 1024;
 
+    private static final String FALAR = "br.com.financasvoz.FALAR";
     private static final long TOLERANCIA_MS = 30_000; // sair por menos que isso não pede a digital de novo
 
     private WebView web;
     private LinearLayout trava;
     private TextView avisoTrava;
-    private boolean bloqueado, pedindo, pedirAoVoltar, paginaPronta, saudar;
+    private boolean bloqueado, pedindo, pedirAoVoltar, paginaPronta, saudar, ouvirAoAbrir, naFrente;
     private long saiuEm;
     private String copiaEmEspera;
     private SpeechRecognizer ouvido;
@@ -86,6 +91,9 @@ public class MainActivity extends Activity {
             });
         }
         setContentView(raiz);
+        if (estado == null) verAtalho(getIntent());
+        else ouvirAoAbrir = estado.getBoolean("ouvir"); // a tela foi recriada antes de atender o atalho
+        publicarAtalho();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -203,11 +211,63 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Fala a saudação uma vez por desbloqueio, quando a tela já carregou. */
+    /** Fala a saudação uma vez por desbloqueio, quando a tela já carregou. Pelo atalho, já começa ouvindo. */
     private void cumprimentar() {
-        if (!saudar || !paginaPronta || bloqueado) return;
-        saudar = false;
-        js("Voz.abriu()");
+        if (!paginaPronta || bloqueado) return;
+        if (ouvirAoAbrir) {
+            if (!naFrente) return; // o microfone só abre com o aplicativo na frente; onResume tenta de novo
+            ouvirAoAbrir = false;
+            saudar = false;
+            js("Voz.abriu(true)");
+        } else if (saudar) {
+            saudar = false;
+            js("Voz.abriu()");
+        }
+    }
+
+    // ---------- atalho do microfone ----------
+    private void verAtalho(Intent i) {
+        if (i == null || !FALAR.equals(i.getAction()) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        ouvirAoAbrir = true;
+        setIntent(new Intent(Intent.ACTION_MAIN)); // o mesmo toque não vale duas vezes
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        verAtalho(i); // quem abre o microfone é o onResume, ou o desbloqueio
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putBoolean("ouvir", ouvirAoAbrir);
+    }
+
+    private ShortcutInfo atalho() {
+        return new ShortcutInfo.Builder(this, "falar").setShortLabel("Falar gasto").setLongLabel("Abrir já ouvindo")
+                .setIcon(Icon.createWithResource(this, R.mipmap.ic_falar)).setIntent(new Intent(this, MainActivity.class).setAction(FALAR)).build();
+    }
+
+    /** Também aparece ao segurar o dedo no ícone do aplicativo. */
+    private void publicarAtalho() {
+        ShortcutManager m = getSystemService(ShortcutManager.class);
+        try {
+            if (m != null) m.setDynamicShortcuts(Collections.singletonList(atalho()));
+        } catch (RuntimeException e) {
+            // sem o atalho o aplicativo funciona igual
+        }
+    }
+
+    private void fixarAtalho() {
+        ShortcutManager m = getSystemService(ShortcutManager.class);
+        boolean ok = false;
+        try {
+            ok = m != null && m.isRequestPinShortcutSupported() && m.requestPinShortcut(atalho(), null);
+        } catch (RuntimeException e) {
+            // cai no aviso abaixo
+        }
+        if (!ok) js("Voz.aviso('A tela inicial do seu celular não aceitou o pedido. Segure o dedo no ícone do aplicativo e arraste Falar gasto para a tela inicial.')");
     }
 
     private void pedirDigital() {
@@ -260,7 +320,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        naFrente = true;
         if (bloqueado && pedirAoVoltar) pedirDigital();
+        else cumprimentar();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        naFrente = false;
     }
 
     // ---------- fala ----------
@@ -439,6 +507,7 @@ public class MainActivity extends Activity {
                     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PEDE_AVISOS);
             });
         }
+        @JavascriptInterface public void fixarAtalho() { runOnUiThread(MainActivity.this::fixarAtalho); }
         @JavascriptInterface public void escutar() { runOnUiThread(MainActivity.this::escutar); }
         @JavascriptInterface public void pararEscuta() { runOnUiThread(MainActivity.this::soltarOuvido); }
         @JavascriptInterface public void falar(String t) { runOnUiThread(() -> MainActivity.this.falar(t)); }

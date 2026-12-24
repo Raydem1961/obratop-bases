@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="atalho_fundo">#5646B8</color>
     <color name="fundo">#f7f6fb</color>
     <color name="tinta">#2b2c40</color>
     <style name="Tema" parent="android:Theme.DeviceDefault.DayNight">
