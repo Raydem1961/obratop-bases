@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Fala a saudação uma vez por desbloqueio, quando a tela já carregou. Pelo atalho, já começa ouvindo. */
+    /** Avisa a tela, uma vez por desbloqueio, que o app abriu (a saudação é só escrita). Pelo atalho, já começa ouvindo. */
     private void cumprimentar() {
         if (!paginaPronta || bloqueado) return;
         if (ouvirAoAbrir) {

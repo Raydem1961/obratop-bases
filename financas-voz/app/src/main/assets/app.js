@@ -247,15 +247,8 @@
     },
     // O app saiu da tela: para de ouvir, sem gravar nada.
     pausa() { calar(); if (ouvindo) { parar(); mostrar(A.pend ? 'Ainda não gravei.' : '', A.pend ? 'Toque no microfone e diga “sim” para gravar.' : 'Toque no microfone para falar.'); } },
-    // O app acabou de ser desbloqueado: cumprimenta em voz alta, sem dizer valores.
-    // Pelo atalho da tela inicial, abre já ouvindo, sem a saudação falada.
-    abriu(ouvir) {
-      if (ouvindo) return;
-      if (ouvir) { calar(); tentativas = 0; escutar(); } else if (!A.pend) {
-        const r = A.resumoNovo(), novo = r && localStorage.getItem('resumo') !== r.ym; if (novo) localStorage.setItem('resumo', r.ym);
-        falar(A.boasVindas() + (novo ? ' O resumo de ' + A.nomeMes(r.ym) + ' está pronto.' : ''), false);
-      }
-    },
+    // O app acabou de ser desbloqueado. A saudação é só escrita; pelo atalho da tela inicial, já começa ouvindo.
+    abriu(ouvir) { if (ouvir && !ouvindo) { calar(); tentativas = 0; escutar(); } },
     volta() { A.gerarFixas(); avisarNativo(); desenhar(); },
     // true = tratou o botão voltar; false = pode fechar o app
     voltar() {
