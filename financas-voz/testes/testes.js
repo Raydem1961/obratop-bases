@@ -80,7 +80,7 @@ t('cópia de segurança', () => {
 });
 t('nome da pessoa', () => {
   for (const [f, e] of [['meu nome é maria da silva', 'Maria da Silva'], ['Me chamo João', 'João'], ['pode me chamar de Ana', 'Ana'], ['mudar meu nome para José Carlos', 'José Carlos'], ['meu nome é R A Y', 'Ray'], ['meu nome é erre a ípsilon A', 'Raya'], ['Meu nome Pedro', 'Pedro'], ['meu nome é Édson', 'Édson']])
-    a.equal(I.interpretar(f, HOJE).nome, e, f);
+    { const s = novo(); s.f(f); a.equal(s.a.pend && s.a.pend.nome, e, f); }
   const s = novo(); s.f('meu nome é Raiane'); a.equal(s.grav, 0); a.equal(s.a.d.nome, ''); s.f('não, é R A Y A N E'); a.equal(s.a.pend.nome, 'Rayane'); s.f('sim'); a.equal(s.a.d.nome, 'Rayane');
   s.f('meu nome é Bia', 'não'); a.equal(s.a.d.nome, 'Rayane'); s.f('apagar tudo', 'sim', 'sim'); a.equal(s.a.d.nome, 'Rayane'); s.f('desfazer', 'não');
   s.f('apagar meu nome', 'sim'); a.equal(s.a.d.nome, '');
@@ -180,4 +180,11 @@ t('conta fixa gravada na versão 1.1 continua funcionando', () => {
 t('alerta do dia em que o saldo fica negativo e lembretes', () => {
   const s = novo(); s.f('meu saldo é 100 reais', 'sim'); const r = s.f('agendar pagamento de 300 reais do dentista para dia 28', 'sim'); a.match(r.fala, /negativo em 28 de dezembro: -R\$ 200,00/);
   const l = s.a.lembretes(); a.match(l['2026-12-27'], /^Amanhã: Dentista R\$ 300,00/); a.match(l['2026-12-28'], /^Hoje: Dentista/); a.equal(Object.keys(l).length, 2);
+});
+t('grafia do nome: letra dita, soletrada ou escolhida', () => {
+  for (const [f, e] of [['meu nome é Taiane com ípsilon', 'Tayane'], ['meu nome é Taiane com Y', 'Tayane'], ['meu nome é Danieli com y', 'Daniely'], ['meu nome é Carina com ka', 'Karina'], ['meu nome é Valter com dáblio', 'Walter'], ['meu nome é Luís com z', 'Luíz'],
+    ['meu nome é soletrando T A Y A N E', 'Tayane'], ['meu nome é TA Y ANE', 'Tayane'], ['meu nome é tê a ípsilon a N E', 'Tayane'], ['meu nome é Taiane com y no lugar do i', 'Tayane'], ['meu nome é Ana Maria', 'Ana Maria'], ['meu nome é Maria e José', 'Maria e José'], ['meu nome é José de Sá', 'José de Sá']]) { const s = novo(); s.f(f); a.equal(s.a.pend && s.a.pend.nome, e, f); }
+  for (const c of ['com ípsilon', 'não, com ípsilon', 'é com ípsilon', 'se escreve com y', 'é escrito com y', 'troca o i por y', 'y no lugar do i', 'não, é T A Y A N E', 'soletrando T A Y A N E']) { const s = novo(); s.f('meu nome é Taiane', c); a.equal(s.a.pend.nome, 'Tayane', c); a.equal(s.grav, 0); s.f('sim'); a.equal(s.a.d.nome, 'Tayane'); }
+  const s = novo(); s.f('meu nome é Taiane'); a.match(s.f('Taiane').fala, /de novo/); a.match(s.f('com xis').fala, /Soletre/); a.equal(s.a.pend.nome, 'Taiane'); s.f('sim');
+  s.f('meu nome é com ípsilon', 'sim'); a.equal(s.a.d.nome, 'Tayane'); a.ok(I.grafias('Taiane').includes('Tayane')); a.deepEqual(I.grafias('Ana'), []);
 });

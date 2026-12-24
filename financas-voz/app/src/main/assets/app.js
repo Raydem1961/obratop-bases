@@ -111,7 +111,7 @@
         ['Agendar', ['Agendar pagamento de 300 reais do dentista para dia 15', 'Programar recebimento de mil reais do cliente para 20 de janeiro', 'Conta de luz de 180 reais vence dia 10', 'Paguei a conta de luz', 'Adiar a luz para dia 20']],
         ['Repetir', ['Aluguel de 1.500 todo dia 5', 'Faxina de 150 reais toda sexta-feira', 'Curso de 200 reais todo dia 10 por 6 meses', 'Internet de 120 reais todo dia 8 no débito automático', 'Mudar a conta fixa aluguel para 1.600', 'Apagar conta fixa aluguel']],
         ['Corrigir', ['Mudar o valor do último para 50 reais', 'Mudar a categoria do Uber para lazer', 'Apagar o último', 'Desfazer']],
-        ['Seu nome', ['Meu nome é Maria', 'Mudar meu nome para Ana']],
+        ['Seu nome', ['Meu nome é Maria', 'Mudar meu nome para Ana', 'Meu nome é com ípsilon', 'Meu nome é soletrando T H A Y S']],
         ['Planejar', ['Meu saldo inicial é 5 mil reais', 'Meu saldo é 2 mil reais', 'Limite de 800 reais para mercado']],
         ['Perguntar', ['Quanto gastei este mês?', 'Quanto gastei com mercado?', 'O que tenho para pagar?', 'Qual meu saldo?', 'Qual a porcentagem de gastos?', 'Quais são os alertas?', 'Qual o saldo previsto para janeiro?', 'Quanto tenho a receber?', 'O que está agendado?']]];
       return `<h1>O que você pode falar</h1><p class="suave">Depois de ouvir o resumo, diga “sim” para gravar, “não” para descartar, ou a correção, como “valor cinquenta reais”.</p>` +
@@ -146,8 +146,9 @@
       c.innerHTML = `<p class="grande num">${l.tipo === 'receita' ? '+' : '−'} ${brl(l.valor)}</p><dl>${L.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
       if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar, ou o que corrigir.';
     } else if (p && p.tipo === 'nome') {
-      c.innerHTML = `<p class="grande">${esc(p.nome)}</p>`;
-      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Se a grafia estiver errada, soletre letra por letra.';
+      const g = I.grafias(p.nome);
+      c.innerHTML = `<p class="grande">${esc(p.nome)}</p>` + (g.length ? `<p class="suave">Ou toque na escrita certa:</p><div class="grafias">${g.map(x => `<button type="button" data-grafia="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '');
+      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Para corrigir, diga a letra, como “com ípsilon”, ou soletre.';
     } else c.innerHTML = '';
   }
   const fechar = () => { $('#conversa').hidden = true; };
@@ -238,6 +239,8 @@
     }
     if ('tipo' in b.dataset) { filtro = { tipo: b.dataset.tipo || null, cat: null }; desenhar(); }
     if ('com' in b.dataset) { com = b.dataset.com === '1'; localStorage.setItem('realizado', com ? '0' : '1'); seg = null; desenhar(); }
+    // Só escolhe a escrita; quem grava continua sendo o “sim” falado.
+    if (b.dataset.grafia && A.pend && A.pend.tipo === 'nome') { calar(); if (ouvindo) { if (N) N.pararEscuta(); else if (web) web.abort(); parar(); } tentativas = 0; responder(A.proporNome(b.dataset.grafia), ''); }
     if (b.dataset.dia) { diaSel = diaSel === b.dataset.dia ? null : b.dataset.dia; desenhar(); }
     if (b.dataset.base) { baseComp = b.dataset.base; seg = null; desenhar(); }
     if (b.dataset.seg) { seg = seg === b.dataset.seg ? null : b.dataset.seg; desenhar(); }

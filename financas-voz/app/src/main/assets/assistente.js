@@ -264,8 +264,9 @@
         return this.executar(p);
       }
       if (p.tipo === 'nome') {
-        const novo = I.lerNome(texto.replace(/^(não|nao)[, ]+/i, '').replace(/^(o )?(meu )?nome é\s+/i, '').replace(/^(é|foi|soletrando|me chame de|me chamo)\s+/i, ''));
-        if (novo) return this.proporNome(novo);
+        const novo = I.lerNome(texto.replace(/^(não|nao)[, ]+/i, '').replace(/^(o )?(meu )?nome é\s+/i, '').replace(/^(é|foi|me chame de|me chamo)\s+/i, ''), p.nome);
+        if (novo && novo !== p.nome) return this.proporNome(novo);
+        return this.r(novo ? 'Ouvi ' + novo + ' de novo. Diga a letra que muda, por exemplo, com ípsilon. Ou soletre.' : 'Não entendi a grafia. Soletre letra por letra.', { ouvir: true });
       }
       if (p.tipo !== 'lancar') return this.r('Não entendi. Diga sim para confirmar ou não para cancelar.', { ouvir: true });
       if (/^(gastei|paguei|comprei|recebi|ganhei)\b/.test(n)) {
@@ -311,7 +312,7 @@
         case 'restaurar': return this.r('Escolha o arquivo da cópia de segurança.', { restaurar: true });
         case 'nome':
           if (c.apagar) return this.propor({ titulo: 'Apagar nome', resumo: 'Apagar o seu nome do aplicativo', feito: 'Nome apagado.', fazer: () => { d.nome = ''; } });
-          return c.nome ? this.proporNome(c.nome) : this.r('Não entendi o nome. Diga, por exemplo: meu nome é Maria.');
+          { const nome = I.lerNome(c.falado, d.nome); return nome ? this.proporNome(nome) : this.r('Não entendi o nome. Diga, por exemplo: meu nome é Maria. Ou soletre.'); }
         case 'lancar': return this.proporLanc(c.lanc);
         case 'desfazer': {
           if (!this.hist.length) return this.r('Não há nada para desfazer desde que o aplicativo foi aberto.');

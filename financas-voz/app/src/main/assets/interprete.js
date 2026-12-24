@@ -310,13 +310,47 @@
     return acharCategoria(n, tipo) || acharCategoria(n, tipo === 'receita' ? 'despesa' : 'receita') || maiuscula(limpo) || null;
   }
 
-  // Nome da pessoa, falado ("Maria da Silva") ou soletrado ("R A Y", "erre a ípsilon").
-  const LETRAS = { be: 'b', ce: 'c', de: 'd', efe: 'f', ge: 'g', aga: 'h', jota: 'j', ka: 'k', ca: 'k', ele: 'l', eme: 'm', ene: 'n', pe: 'p', que: 'q', erre: 'r', esse: 's', te: 't', ve: 'v', dablio: 'w', xis: 'x', ipsilon: 'y', ze: 'z' };
-  function lerNome(s) {
-    const ws = String(s).replace(/[^\p{L}'\- ]/gu, ' ').split(/\s+/).filter(Boolean);
-    const ls = ws.map(w => { const k = norm(w); return k.length === 1 ? w : LETRAS[k]; });
-    const nome = ws.length > 1 && ls.every(Boolean) && ws.some(w => w.length === 1) ? ls.join('') : ws.join(' ');
+  // Nome da pessoa, falado ("Maria da Silva"), soletrado ("R A Y", "erre a ípsilon") ou com a grafia dita ("Taiane com ípsilon").
+  const LETRAS = { be: 'b', ce: 'c', de: 'd', efe: 'f', ge: 'g', aga: 'h', jota: 'j', ka: 'k', ca: 'k', ele: 'l', eme: 'm', ene: 'n', pe: 'p', que: 'q', erre: 'r', esse: 's', te: 't', ve: 'v', dablio: 'w', dabliu: 'w', xis: 'x', ipsilon: 'y', ipsilom: 'y', ipisilon: 'y', epsilon: 'y', upsilon: 'y', ze: 'z' };
+  const letra = w => w.length === 1 ? w : LETRAS[w];
+  const LT = '([a-z]|' + Object.keys(LETRAS).join('|') + ')', AL = '(?:a |o )?(?:letra )?';
+  const TROCA_LETRA = [
+    [new RegExp('(?:^| )(?:(?:e|se )?(?:escrit[oa]|escreve(?:-se)?) |e )?com ' + AL + LT + '(?: (?:no lugar|em vez|ao inves) d[eoa] ' + AL + LT + '| no (?:final|fim|meio))?$'), m => [m[1], m[2]]],
+    [new RegExp('(?:^| )(?:(?:troc|mud|substitu)\\w* )' + AL + LT + ' (?:por|pel[oa]|para|pra) ' + AL + LT + '$'), m => [m[2], m[1]]],
+    [new RegExp('(?:^| )(?:e )?' + AL + LT + ' (?:no lugar|em vez|ao inves) d[eoa] ' + AL + LT + '$'), m => [m[1], m[2]]]
+  ];
+  const PARECIDAS = { y: ['i'], i: ['y'], k: ['qu', 'c'], c: ['k'], w: ['v', 'u'], v: ['w'], z: ['s'], s: ['z'], n: ['m'], m: ['n'] };
+  function trocarLetra(nome, nova, velha) {
+    const n = [...nome].map(c => norm(c) || c).join('');
+    for (const v of velha ? [velha] : PARECIDAS[nova] || []) {
+      let i = n.lastIndexOf(v);
+      if (v === 'i') { const x = n.search(/[aeou]i/); if (x >= 0) i = x + 1; } // "ai", "ei"...: é onde o Y costuma ficar
+      if (i >= 0 && n.length === nome.length) return nome.slice(0, i) + (nome[i] === nome[i].toLowerCase() ? nova : nova.toUpperCase()) + nome.slice(i + v.length);
+    }
+    return null;
+  }
+  // atual: o nome a corrigir quando a pessoa diz só "com ípsilon". Devolve null se não der para entender.
+  function lerNome(s, atual) {
+    let x = String(s).replace(/[^\p{L}'\- ]/gu, ' ').replace(/\s+/g, ' ').trim();
+    const n = norm(x);
+    if (n.length === x.length) for (const [re, f] of TROCA_LETRA) {
+      const m = n.match(re); if (!m) continue;
+      const base = x.slice(0, m.index).trim(), [nova, velha] = f(m);
+      const nome = base ? lerNome(base) : atual;
+      return nome ? trocarLetra(nome, letra(nova), velha && letra(velha)) : null;
+    }
+    const sol = norm(x).match(/^(?:e )?(?:se )?(?:soletr\w*|escreve(?:-se)?|escrit[oa])(?: assim)? /);
+    if (sol) x = x.slice(sol[0].length);
+    const ws = x.split(' ').filter(Boolean), ls = ws.map(w => letra(norm(w)) ? (w.length === 1 ? w : letra(norm(w))) : null);
+    // O reconhecimento às vezes junta letras soletradas: "RA Y DEM".
+    const junta = sol || ws.length > 1 && (ls.every(Boolean) && ws.some(w => w.length === 1) || ws.some(w => /^[B-DF-Z]$/.test(w)) && ws.every(w => w === w.toUpperCase()));
+    const nome = junta ? ws.map((w, i) => ls[i] || w).join('') : ws.join(' ');
     return nome.toLowerCase().split(' ').map((w, i) => i && /^(de|da|do|das|dos|e)$/.test(w) ? w : maiuscula(w)).join(' ').slice(0, 40).trim() || null;
+  }
+  // Outras formas de escrever um nome que soa igual.
+  function grafias(nome) {
+    const r = []; for (const l of ['y', 'i', 'k', 'w', 'z', 's', 'n']) { if (l === 'n' && !/m$/i.test(nome)) continue; const g = trocarLetra(nome, l); if (g && g !== nome && !r.includes(g)) r.push(g); }
+    return r.slice(0, 4);
   }
 
   const alvoDe = s => {
@@ -346,7 +380,7 @@
     if (/^(apag|exclu|remov)\w* (o )?meu nome$/.test(n)) return { acao: 'nome', nome: null, apagar: true };
     if (/^qual (e )?(o )?meu nome$/.test(n)) return { acao: 'consulta', que: 'nome' };
     if ((m = norm(texto).match(/^(?:oi |ola )?(?:o )?(?:meu nome(?: e|:)?|eu me chamo|me chamo|(?:pode )?me cham(?:e|a|ar)(?: de)?|(?:mud|troc|corrig|alter)\w* (?:o )?meu nome (?:para|pra))\s+/)))
-      return { acao: 'nome', nome: lerNome(texto.slice(m[0].length).replace(/^é\s+/i, '')) };
+      return { acao: 'nome', falado: texto.slice(m[0].length).replace(/^é\s+/i, '') };
     if (!n) return { acao: 'nada' };
     if (/^(cancelar?|para|parar|nada|deixa|esquece)$/.test(n)) return { acao: 'nada' };
     if (/^(desfaz|desfazer|desfaca|desfaz isso|voltar atras)\b/.test(n)) return { acao: 'desfazer' };
@@ -416,6 +450,6 @@
     return { acao: 'lancar', lanc: l };
   }
 
-  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, lerNome, limpar, maiuscula, iso, deIso, somaMes, somaDia, diaNoMes, MESES };
+  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, lerNome, grafias, limpar, maiuscula, iso, deIso, somaMes, somaDia, diaNoMes, MESES };
   if (typeof module !== 'undefined') module.exports = API; else raiz.Interprete = API;
 })(this);

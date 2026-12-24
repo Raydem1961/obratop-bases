@@ -69,6 +69,8 @@ button:active { opacity: .82; }
 .cartao h2 { margin: 0 0 10px; }
 .leitura { min-height: 34px; color: var(--suave); font-size: 15px; }
 .leitura b { font-size: 22px; color: var(--tinta); }
+.grafias { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.grafias button { min-height: 48px; padding: 0 18px; border-radius: 14px; background: var(--trilho); font-weight: 600; }
 .troca { display: grid; grid-template-columns: 1fr 1fr; background: var(--fundo); border-radius: 14px; padding: 4px; margin-bottom: 14px; }
 .troca button { min-height: 44px; border-radius: 10px; text-align: center; color: var(--suave); }
 .troca button[aria-pressed=true] { background: var(--ativo); color: var(--tinta); font-weight: 700; box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
