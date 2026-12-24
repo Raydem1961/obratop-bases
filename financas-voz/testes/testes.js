@@ -305,3 +305,9 @@ t('nome digitado', () => {
   a.ok(!s.a.digitarNome('   ').gravou); a.equal(s.a.d.nome, 'Thays da Silva'); s.f('gastei 45 no mercado'); s.a.digitarNome('McLeod'); a.equal(s.a.d.nome, 'McLeod'); s.f('sim'); a.equal(s.a.d.lancamentos.length, 1);
   s.f('meu nome é Ana'); s.a.digitarNome('Thays'); a.equal(s.a.pend, null); s.falha = true; a.ok(!s.a.digitarNome('Bia').gravou); a.equal(s.a.d.nome, 'Thays');
 });
+t('nome: M e N no final', () => {
+  for (const [ditas, e] of [[['Karen', 'com m no final'], 'Karem'], [['Karen', 'termina com eme'], 'Karem'], [['Karen', 'com m de Maria'], 'Karem'], [['Karen', 'eme de Maria'], 'Karem'], [['Karen', 'M'], 'Karem'], [['Karen', 'é m não n'], 'Karem'], [['Karen', 'troca o n por m'], 'Karem'],
+    [['Karen', 'K A R E M de Maria'], 'Karem'], [['Karen', 'K-A-R-E-M'], 'Karem'], [['Karem', 'ene de navio'], 'Karen'], [['Miriam', 'termina com n'], 'Mirian'], [['Mirian', 'com m no final'], 'Miriam'], [['Karen com m de Maria'], 'Karem'], [['Bia de Barros'], 'Bia de Barros'], [['José', 'Zé'], 'Zé'], [['Erica', 'com k'], 'Erika'], [['Maria da Silva'], 'Maria da Silva']]) {
+    const s = novo(); s.f('meu nome é ' + ditas[0]); ditas.slice(1).forEach(x => s.f(x)); a.equal(s.a.pend && s.a.pend.nome, e, ditas.join(' > ')); }
+  a.ok(I.grafias('Mayron').slice(0, 2).includes('Mayrom')); a.ok(I.grafias('Mairon').includes('Mayrom')); a.deepEqual(I.grafias('Ana'), []);
+});

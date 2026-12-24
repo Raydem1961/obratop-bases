@@ -129,7 +129,7 @@
         ['Agendar', ['Agendar pagamento de 300 reais do dentista para dia 15', 'Programar recebimento de mil reais do cliente para 20 de janeiro', 'Conta de luz de 180 reais vence dia 10', 'Paguei a conta de luz', 'Paguei 100 reais da conta de luz', 'Adiar a luz para dia 20']],
         ['Repetir', ['Aluguel de 1.500 todo dia 5', 'Faxina de 150 reais toda sexta-feira', 'Curso de 200 reais todo dia 10 por 6 meses', 'Internet de 120 reais todo dia 8 no débito automático', 'Mudar a conta fixa aluguel para 1.600', 'Apagar conta fixa aluguel']],
         ['Corrigir', ['Mudar o valor do último para 50 reais', 'Mudar a categoria do Uber para lazer', 'Apagar o último', 'Desfazer']],
-        ['Seu nome', ['Meu nome é Maria', 'Mudar meu nome para Ana', 'Meu nome é com ípsilon', 'Meu nome é soletrando T H A Y S']],
+        ['Seu nome', ['Meu nome é Maria', 'Mudar meu nome para Ana', 'Meu nome é com ípsilon', 'Meu nome é com eme no final', 'Meu nome é soletrando T H A Y S']],
         ['Planejar', ['Meu saldo inicial é 5 mil reais', 'Meu saldo é 2 mil reais', 'Limite de 800 reais para mercado']],
         ['Perguntar', ['Quanto posso gastar por dia?', 'Quanto gastei este mês?', 'Quanto gastei com mercado?', 'O que tenho para pagar?', 'Qual meu saldo?', 'Qual a porcentagem de gastos?', 'Quais são os alertas?', 'Qual o saldo previsto para janeiro?', 'Quanto tenho a receber?', 'O que está agendado?']]];
       const atalho = N && N.fixarAtalho ? `<section class="cartao atalho"><h2>Microfone na tela inicial</h2><p class="suave">Um botão que abre o aplicativo já ouvindo, depois da digital.</p><button type="button" data-acao="atalho">Colocar na tela inicial</button></section>` : '';
@@ -169,7 +169,7 @@
     } else if (p && p.tipo === 'nome') {
       const g = I.grafias(p.nome);
       c.innerHTML = `<p class="grande">${esc(p.nome)}</p>` + (g.length ? `<p class="suave">Ou toque na escrita certa:</p><div class="grafias">${g.map(x => `<button type="button" data-grafia="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '') + '<button type="button" class="mais" data-acao="digitar">Digitar meu nome</button>';
-      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Para corrigir, diga a letra, como “com ípsilon”, ou soletre.';
+      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Para corrigir, diga a letra, como “com ípsilon” ou “eme de Maria”.';
     } else if (p && p.tipo === 'meta') {
       c.innerHTML = `<p class="grande num">${brl(p.c.valor)}</p><dl><dt>Meta</dt><dd>${esc(p.c.nome)}</dd>${p.c.prazo ? `<dt>Até</dt><dd>${dataCurta(p.c.prazo)}</dd>` : ''}</dl>`;
       if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar, ou o que corrigir: nome, valor ou prazo.';

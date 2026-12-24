@@ -3,7 +3,7 @@
 # Precisa de: ANDROID_HOME (platforms;android-35 e build-tools;35.0.0), FINANCAS_CHAVE (.jks) e FINANCAS_SENHA.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSAO=9; NOME=1.8   # aumente os dois a cada atualização
+VERSAO=10; NOME=1.9   # aumente os dois a cada atualização
 : "${ANDROID_HOME:?}" "${FINANCAS_CHAVE:?}" "${FINANCAS_SENHA:?}"
 export FINANCAS_SENHA
 F="$ANDROID_HOME/build-tools/35.0.0"; P="$ANDROID_HOME/platforms/android-35/android.jar"; M=app/src/main; B=build

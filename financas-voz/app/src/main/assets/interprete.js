@@ -375,6 +375,10 @@
   const letra = w => w.length === 1 ? w : LETRAS[w];
   const LT = '([a-z]|' + Object.keys(LETRAS).join('|') + ')', AL = '(?:a |o )?(?:letra )?';
   const TROCA_LETRA = [
+    // O terceiro valor diz que a letra é a última do nome: "termina com eme", "com m no final".
+    [new RegExp('(?:^| )(?:e )?(?:(?:que )?(?:termina\\w*|acaba\\w*)|(?:o |no )?(?:final|fim)|(?:a )?ultima(?: letra)?)(?: e)?(?: com| em)? ' + AL + LT + '$'), m => [m[1], null, true]],
+    [new RegExp('(?:^| )(?:(?:e )?com )?' + AL + LT + ' no (?:final|fim)$'), m => [m[1], null, true]],
+    [new RegExp('(?:^| )(?:e )?(?:com )?' + AL + LT + ' (?:e )?nao (?:e )?' + AL + LT + '$'), m => [m[1], m[2]]],
     [new RegExp('(?:^| )(?:(?:e|se )?(?:escrit[oa]|escreve(?:-se)?) |e )?com ' + AL + LT + '(?: (?:no lugar|em vez|ao inves) d[eoa] ' + AL + LT + '| no (?:final|fim|meio))?$'), m => [m[1], m[2]]],
     [new RegExp('(?:^| )(?:(?:troc|mud|substitu)\\w* )' + AL + LT + ' (?:por|pel[oa]|para|pra) ' + AL + LT + '$'), m => [m[2], m[1]]],
     [new RegExp('(?:^| )(?:e )?' + AL + LT + ' (?:no lugar|em vez|ao inves) d[eoa] ' + AL + LT + '$'), m => [m[1], m[2]]]
@@ -392,11 +396,20 @@
   // atual: o nome a corrigir quando a pessoa diz só "com ípsilon". Devolve null se não der para entender.
   function lerNome(s, atual) {
     let x = String(s).replace(/[^\p{L}'\- ]/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (/^\p{L}(-\p{L})+$/u.test(x)) x = x.replace(/-/g, ' '); // "R-A-Y"
+    // "eme de Maria", "n de navio": a palavra só serve para dizer qual é a letra.
+    x = x.replace(/(^| )(\p{L}+) d[eoa] (\p{L}+)(?= |$)/gu, (t, a, l, w) => letra(norm(l)) && letra(norm(l)) === norm(w)[0] && w.length > 1 ? a + letra(norm(l)) : t);
     const n = norm(x);
+    if (atual && (n.length === 1 || n.length > 2 && LETRAS[n])) { const g = trocarLetra(atual, letra(n)); if (g) return g; }
     if (n.length === x.length) for (const [re, f] of TROCA_LETRA) {
       const m = n.match(re); if (!m) continue;
-      const base = x.slice(0, m.index).trim(), [nova, velha] = f(m);
+      const base = x.slice(0, m.index).trim(), [nova, velha, fim] = f(m);
       const nome = base ? lerNome(base) : atual;
+      if (nome && fim) {
+        const l = letra(nova), u = norm(nome.slice(-1)); if (u === l) return nome;
+        if ((PARECIDAS[l] || []).includes(u)) return nome.slice(0, -1) + l;
+        if (/[mn]/.test(l) && /[aeiou]/.test(u)) return nome + l;
+      }
       return nome ? trocarLetra(nome, letra(nova), velha && letra(velha)) : null;
     }
     const sol = norm(x).match(/^(?:e )?(?:se )?(?:soletr\w*|escreve(?:-se)?|escrit[oa])(?: assim)? /);
@@ -409,7 +422,11 @@
   }
   // Outras formas de escrever um nome que soa igual.
   function grafias(nome) {
-    const r = []; for (const l of ['y', 'i', 'k', 'w', 'z', 's', 'n']) { if (l === 'n' && !/m$/i.test(nome)) continue; const g = trocarLetra(nome, l); if (g && g !== nome && !r.includes(g)) r.push(g); }
+    const r = [], junta = (b, ls) => { for (const l of ls) { const g = trocarLetra(b, l); if (g && g !== nome && !r.includes(g)) r.push(g); } };
+    // No fim do nome, M e N soam iguais para o reconhecimento de voz: as duas escritas aparecem sempre.
+    const fim = /[mn]$/i.test(nome) ? nome.slice(0, -1) + (/m$/i.test(nome) ? 'n' : 'm') : null;
+    if (fim) { junta(nome, ['y']); r.push(fim); junta(fim, ['y']); }
+    junta(nome, ['y', 'i', 'k', 'w', 'z', 's']); if (fim) junta(fim, ['i']);
     return r.slice(0, 4);
   }
 
