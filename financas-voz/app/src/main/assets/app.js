@@ -1,4 +1,4 @@
-/* Tela. Toques só navegam, abrem o microfone, descartam ou exportam; gravar exige confirmação falada. */
+/* Tela. Os lançamentos entram por voz; o toque navega, abre o microfone, exporta e responde Sim ou Não à confirmação. */
 (function () {
   'use strict';
   const I = Interprete, { Assistente, brl, pct, valido, repete, entra } = Motor, G = Graficos, $ = s => document.querySelector(s);
@@ -138,7 +138,7 @@
         ['Planejar', ['Meu saldo inicial é 5 mil reais', 'Meu saldo é 2 mil reais', 'Limite de 800 reais para mercado']],
         ['Perguntar', ['Quanto posso gastar por dia?', 'Quanto gastei este mês?', 'Quanto gastei com mercado?', 'O que tenho para pagar?', 'Qual meu saldo?', 'Qual a porcentagem de gastos?', 'Quais são os alertas?', 'Qual o saldo previsto para janeiro?', 'Quanto tenho a receber?', 'O que está agendado?']]];
       const atalho = N && N.fixarAtalho ? `<section class="cartao atalho"><h2>Microfone na tela inicial</h2><p class="suave">Um botão que abre o aplicativo já ouvindo, depois da digital.</p><button type="button" data-acao="atalho">Colocar na tela inicial</button></section>` : '';
-      return `<h1>O que você pode falar</h1><p class="suave">Depois de ouvir o resumo, diga “sim” para gravar, “não” para descartar, ou a correção, como “valor cinquenta reais”.</p><section class="cartao" style="margin-bottom:12px"><h2>Seu nome</h2>${formNome()}</section>` + atalho +
+      return `<h1>O que você pode falar</h1><p class="suave">Depois do resumo, toque em <b>Sim</b> para gravar ou em <b>Não</b> para descartar. Para corrigir, toque no microfone e fale a mudança, como “valor cinquenta reais”.</p><section class="cartao" style="margin-bottom:12px"><h2>Seu nome</h2>${formNome()}</section>` + atalho +
         grupos.map(([t, f]) => `<h2>${t}</h2><div class="lista">${f.map(x => `<span class="frase">“${x}”</span>`).join('')}</div>`).join('') +
         `<h2>Ajustes</h2><div class="acoes"><button type="button" data-acao="mudo">Respostas em voz alta: ${mudo ? 'desligadas' : 'ligadas'}</button><button type="button" data-acao="csv">Exportar para planilha</button><button type="button" data-acao="copia">Salvar cópia de segurança</button></div><p class="suave" style="margin-top:12px">${A.copiaEm ? 'Última cópia em ' + dataCurta(A.copiaEm) + '. ' : ''}Para recuperar uma cópia, diga “restaurar backup”.</p>`;
     }
@@ -155,11 +155,16 @@
   const ir = t => { tela = t; desenhar(true); };
 
   // ---------- conversa ----------
+  let prontoEm = 0;
+  const confirma = () => !!A.pend && typeof A.pend.fazer === 'function', TOQUE = 'Toque em Sim ou Não, ou no microfone para falar.';
   function mostrar(ouvido, fala) {
     $('#conversa').hidden = false;
     if (ouvido != null) $('#ouvido').textContent = ouvido;
     if (fala != null) $('#fala').textContent = fala;
-    const p = A.pend, c = $('#cartao'); $('#descartar').hidden = !p;
+    const p = A.pend, c = $('#cartao'), conf = confirma();
+    // Sim e Não só aparecem quando a pergunta é essa; se falta um valor ou uma data, fica o Descartar.
+    if (conf && $('#simnao').hidden) prontoEm = performance.now();
+    $('#simnao').hidden = !conf; $('#descartar').hidden = !p || conf; $('#sim').textContent = p && p.duplo === false ? 'Sim, apagar' : 'Sim';
     if (p && p.tipo === 'lancar') {
       const l = p.l, L = [['O quê', l.descricao], ['Categoria', l.categoria], [l.pago || A.ehCartao(l) && !l.rec || entra(l) && l.tipo !== 'receita' || l.tipo === 'guardar' ? 'Data' : l.rec ? 'Primeira vez' : l.tipo === 'receita' ? 'A receber em' : 'A pagar em', dataCurta(l.data)]];
       if (l.tipo === 'guardar' || l.tipo === 'resgatar') { L[0][1] = l.tipo === 'guardar' ? 'Guardar na poupança' : 'Tirar da poupança'; L.splice(1, 1); if (l.meta) L.splice(1, 0, ['Meta', A.meta(l.meta).nome]); }
@@ -170,19 +175,20 @@
       if (l.rec && (l.rec.vezes || l.rec.ate)) L.push(['Termina', l.rec.vezes ? 'depois de ' + l.rec.vezes + (l.rec.vezes > 1 ? ' vezes' : ' vez') : dataCurta(l.rec.ate)]);
       if (l.auto && !l.pago) L.push(['Baixa', 'automática no dia']);
       c.innerHTML = `<p class="grande num">${sinal(l)} ${brl(l.valor)}</p><dl>${L.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
-      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar, ou o que corrigir.';
+      if (fala != null) $('#fala').textContent = 'Confirma? Para corrigir, toque no microfone e fale.';
     } else if (p && p.tipo === 'nome') {
       const g = I.grafias(p.nome);
       c.innerHTML = `<p class="grande">${esc(p.nome)}</p>` + (g.length ? `<p class="suave">Ou toque na escrita certa:</p><div class="grafias">${g.map(x => `<button type="button" data-grafia="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '') + '<button type="button" class="mais" data-acao="digitar">Digitar meu nome</button>';
-      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Para corrigir, diga a letra, como “com ípsilon” ou “eme de Maria”.';
+      if (fala != null) $('#fala').textContent = 'Confirma? Para corrigir, toque no microfone e diga a letra, como “com ípsilon” ou “eme de Maria”.';
     } else if (p && p.tipo === 'meta') {
       c.innerHTML = `<p class="grande num">${brl(p.c.valor)}</p><dl><dt>Meta</dt><dd>${esc(p.c.nome)}</dd>${p.c.prazo ? `<dt>Até</dt><dd>${dataCurta(p.c.prazo)}</dd>` : ''}</dl>`;
-      if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar, ou o que corrigir: nome, valor ou prazo.';
+      if (fala != null) $('#fala').textContent = 'Confirma? Para corrigir, toque no microfone e fale o nome, o valor ou o prazo.';
     } else if (p && p.tipo === 'varios') {
       c.innerHTML = p.ops.map(o => `<div class="item"><div>${esc(o.tipo === 'guardar' ? 'Guardar na poupança' : o.tipo === 'resgatar' ? 'Tirar da poupança' : o.descricao)}<div class="suave">${esc(o.conta ? 'Baixa de conta em aberto' : o.categoria)}</div></div><b class="num ${entra(o) ? 'entrou' : ''}">${sinal(o)} ${brl(o.valor)}</b></div>`).join('');
-      if (fala != null) $('#fala').textContent = `Diga “sim” para gravar os ${p.ops.length}, ou “não” para descartar.`;
+      if (fala != null) $('#fala').textContent = `Confirma os ${p.ops.length}?`;
     } else c.innerHTML = '';
   }
+  const pedeResposta = () => confirma() ? TOQUE : 'Toque no microfone para responder.';
   const fechar = () => { $('#conversa').hidden = true; };
 
   function falar(t, ouvirDepois) {
@@ -198,7 +204,7 @@
   function responder(r, ouvido) {
     if (r.gravou && /^(Agendado|Cartão gravado|Gravad)/.test(r.fala) && A.planejados(I.iso(I.somaDia(new Date(), 45))).length) A.pediuAgenda = true; // avisarNativo roda logo depois, no setTimeout da gravação
     if (r.tela) { tela = r.tela; filtro = { tipo: null, cat: null }; if (tela === 'inicio') ym = r.ym || hojeYm(); }
-    desenhar(!!r.tela); mostrar(ouvido, r.fala); $('#conversa').classList.toggle('com-alerta', !!r.alerta); falar(r.fala, r.ouvir);
+    desenhar(!!r.tela); mostrar(ouvido, r.fala); $('#conversa').classList.toggle('com-alerta', !!r.alerta); falar(r.fala, r.ouvir && !confirma()); // Sim ou Não é no toque: o microfone só abre sozinho quando falta uma informação
     if (r.atalho) { if (N && N.fixarAtalho) N.fixarAtalho(); else mostrar('', 'Este aparelho não permite criar o atalho por aqui.'); }
     if (r.copia) salvarCopia();
     if (r.restaurar) {
@@ -232,8 +238,8 @@
       if (!ouvindo) return; parar();
       const m = { silencio: 'Não ouvi nada.', permissao: 'O microfone não está liberado. Abra Configurações, Aplicativos, Finanças por Voz, Permissões, e permita o microfone.', rede: 'O reconhecimento de voz precisa de internet agora. Confira a conexão ou baixe o português para uso sem internet nas configurações de voz do Google.', idioma: 'O português ainda não está instalado no reconhecimento de voz do celular.', indisponivel: 'Este aparelho está sem reconhecimento de voz. Instale ou ative o aplicativo Google.', ocupado: 'O microfone está ocupado. Tente de novo.' }[c] || 'Não consegui ouvir. Tente de novo.';
       if (A.pend) {
-        mostrar(m + ' Ainda não gravei.', 'Toque no microfone e diga “sim” para gravar.');
-        if (c === 'silencio' && tentativas++ < 1) falar('Não ouvi. Confirma?', true);
+        mostrar(m + ' Ainda não gravei.', pedeResposta());
+        if (c === 'silencio' && !confirma() && tentativas++ < 1) falar('Não ouvi. Pode repetir?', true);
       } else mostrar('', m);
     },
     falou() { if (!falando) return; falando = false; if (depois) { depois = false; escutar(); } },
@@ -246,7 +252,7 @@
       mostrar('', 'Cópia salva. Vou lembrar de novo daqui a um mês. Se ela ficou só no celular, salve outra no Google Drive.');
     },
     // O app saiu da tela: para de ouvir, sem gravar nada.
-    pausa() { calar(); if (ouvindo) { parar(); mostrar(A.pend ? 'Ainda não gravei.' : '', A.pend ? 'Toque no microfone e diga “sim” para gravar.' : 'Toque no microfone para falar.'); } },
+    pausa() { calar(); if (ouvindo) { parar(); mostrar(A.pend ? 'Ainda não gravei.' : '', A.pend ? pedeResposta() : 'Toque no microfone para falar.'); } },
     // O app acabou de ser desbloqueado. A saudação é só escrita; pelo atalho da tela inicial, já começa ouvindo.
     abriu(ouvir) { if (ouvir && !ouvindo) { calar(); tentativas = 0; escutar(); } },
     volta() { A.gerarFixas(); avisarNativo(); desenhar(); },
@@ -261,10 +267,16 @@
   function descartar() { calar(); if (ouvindo) { if (N) N.pararEscuta(); else if (web) web.abort(); parar(); } const r = A.descartar(); mostrar('', r.fala); }
 
   $('#mic').onclick = () => {
-    if (ouvindo) { if (N) N.pararEscuta(); else if (web) web.abort(); parar(); if (A.pend) mostrar('Ainda não gravei.', 'Toque no microfone e diga “sim” para gravar.'); else fechar(); return; }
+    if (ouvindo) { if (N) N.pararEscuta(); else if (web) web.abort(); parar(); if (A.pend) mostrar('Ainda não gravei.', pedeResposta()); else fechar(); return; }
     calar(); tentativas = 0; escutar();
   };
-  $('#descartar').onclick = descartar;
+  $('#descartar').onclick = $('#nao').onclick = descartar;
+  $('#sim').onclick = () => {
+    // Um toque duplo não pode responder também à pergunta seguinte, como a de apagar tudo.
+    if (!confirma() || performance.now() - prontoEm < 700) return;
+    calar(); if (ouvindo) { if (N) N.pararEscuta(); else if (web) web.abort(); parar(); }
+    tentativas = 0; prontoEm = performance.now(); responder(A.ouvir('sim'), '');
+  };
   let exportando = '';
   const salvarCopia = () => salvar('financas-copia-' + I.iso(new Date()) + '.json', 'application/json', JSON.stringify(A.d), 'copia');
   function salvar(nome, tipo, texto, que) {
@@ -291,7 +303,7 @@
     }
     if ('tipo' in b.dataset) { filtro = { tipo: b.dataset.tipo || null, cat: null }; desenhar(); }
     if ('com' in b.dataset) { com = b.dataset.com === '1'; localStorage.setItem('realizado', com ? '0' : '1'); seg = null; desenhar(); }
-    // Só escolhe a escrita; quem grava continua sendo o “sim” falado.
+    // Só escolhe a escrita; quem grava continua sendo a confirmação.
     if (b.dataset.grafia && A.pend && A.pend.tipo === 'nome') { calar(); if (ouvindo) { if (N) N.pararEscuta(); else if (web) web.abort(); parar(); } tentativas = 0; responder(A.proporNome(b.dataset.grafia), ''); }
     if (b.dataset.dia) { diaSel = diaSel === b.dataset.dia ? null : b.dataset.dia; desenhar(); }
     if (b.dataset.base) { baseComp = b.dataset.base; seg = null; desenhar(); }

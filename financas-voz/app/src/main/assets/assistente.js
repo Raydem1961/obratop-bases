@@ -1,4 +1,4 @@
-/* Assistente: guarda os dados e conduz a conversa. Nada é gravado sem um "sim" falado. */
+/* Assistente: guarda os dados e conduz a conversa. Nada é gravado sem um "sim", falado ou tocado. */
 (function (raiz) {
   'use strict';
   const I = typeof module !== 'undefined' ? require('./interprete.js') : raiz.Interprete;
@@ -564,7 +564,7 @@
       if (p.tipo === 'cartaoDias') { const x = I.diasCartao(texto); if (x.vence && (x.fecha || /\bvenc/.test(n))) return this.proporCartao(x.fecha, x.vence, p.seguir); }
       const SIM = /^(sim|confirma|confirmo|confirmar|confirmado|isso|isso mesmo|pode|certo|ok|salva|salvar|grava|gravar|correto|exato|claro|positivo|perfeito|ta|esta|e isso)( (sim|confirma|confirmo|confirmar|confirmado|isso|mesmo|pode|certo|ok|salva|salvar|grava|gravar|correto|exato|claro|perfeito|ai|por favor|ser|obrigad[oa]))*$/;
       if (SIM.test(n)) {
-        if (p.duplo) { p.duplo = false; return this.r('Isso apaga todos os dados. Tem certeza? Diga sim para apagar.', { ouvir: true }); }
+        if (p.duplo) { p.duplo = false; return this.r('Isso apaga todos os dados. Tem certeza?', { ouvir: true }); }
         return this.executar(p);
       }
       if (p.tipo === 'nome') {
@@ -580,8 +580,8 @@
         const m = this.acharMeta(n); if (m) { p.l.meta = m.id; return this.reapresentar(p.l); }
         if (/\bsem meta\b/.test(n)) { delete p.l.meta; return this.reapresentar(p.l); }
       }
-      if (p.tipo === 'varios') return this.r('Diga sim para gravar todos, ou não para descartar e falar um por vez.', { ouvir: true });
-      if (p.tipo !== 'lancar') return this.r('Não entendi. Diga sim para confirmar ou não para cancelar.', { ouvir: true });
+      if (p.tipo === 'varios') return this.r('Toque em Sim para gravar todos, ou em Não para descartar e falar um por vez.', { ouvir: true });
+      if (p.tipo !== 'lancar') return this.r('Não entendi. Toque em Sim para confirmar ou em Não para cancelar.', { ouvir: true });
       if (/^(gastei|paguei|comprei|recebi|ganhei)\b/.test(n)) {
         const novo = I.interpretar(texto, this.hoje);
         if (novo.lanc && novo.lanc.valor && novo.lanc.descricao) return this.proporLanc(novo.lanc);
@@ -612,7 +612,7 @@
       if (/\b(receita|entrada|recebi)\b/.test(resto)) { l.tipo = 'receita'; mudou = true; }
       else if (/\b(despesa|saida|gasto|gastei)\b/.test(resto)) { l.tipo = 'despesa'; mudou = true; }
       if (!mudou) { const c = I.acharCategoria(resto, l.tipo); if (c) { l.categoria = c; l.categoriaDita = true; mudou = true; } }
-      if (!mudou) return this.r('Não entendi. Diga sim para gravar, não para descartar, ou o que mudar, como: valor cinquenta reais.', { ouvir: true });
+      if (!mudou) return this.r('Não entendi. Toque em Sim ou Não. Para corrigir, diga, por exemplo: valor cinquenta reais.', { ouvir: true });
       return this.reapresentar(l);
     }
     reapresentar(l) { const c = l.categoria; l.categoriaDita = true; l.categoria = c; const r = this.proporLanc(l); return Object.assign(r, { fala: 'Corrigi. ' + r.fala }); }

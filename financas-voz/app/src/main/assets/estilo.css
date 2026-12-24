@@ -162,6 +162,9 @@ main > .troca { background: var(--trilho); margin-bottom: 10px; }
 #cartao dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0; }
 #cartao dt { color: var(--suave); } #cartao dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
 #cartao .grande { font-size: 34px; line-height: 1.2; font-weight: 700; margin-top: 4px; overflow-wrap: anywhere; }
+#simnao { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; } #simnao[hidden] { display: none; }
+#simnao button { min-height: 60px; border-radius: 18px; text-align: center; font-size: 20px; font-weight: 700; }
+#sim { background: var(--cx-rec); color: var(--cx-rec-t); } #nao { background: var(--cx-des); color: var(--cx-des-t); }
 #descartar { color: var(--alerta); font-weight: 600; padding: 0; }
 nav { position: relative; display: grid; grid-template-columns: 1fr 1fr 88px 1fr 1fr; align-items: center; background: var(--papel); border-top: 1px solid var(--linha); padding: 6px 4px; }
 nav button { font-size: 13.5px; padding: 4px 2px; color: var(--suave); text-align: center; }

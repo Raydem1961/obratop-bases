@@ -1,6 +1,6 @@
 # Finanças por Voz (Android)
 
-Controle financeiro pessoal em que toda gravação é feita por voz: a pessoa fala, o aplicativo repete o resumo e só grava depois de ouvir "sim". A exceção é o nome da pessoa, que também pode ser digitado.
+Controle financeiro pessoal em que toda gravação é feita por voz: a pessoa fala, o aplicativo repete o resumo e só grava depois do toque em "Sim" (dizer "sim" também vale, se o microfone for aberto). A exceção é o nome da pessoa, que também pode ser digitado.
 
 - `app/src/main/assets/interprete.js`: entende a frase falada
 - `app/src/main/assets/assistente.js`: conversa, cálculos e regras de gravação
