@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private LinearLayout trava;
     private TextView avisoTrava;
-    private boolean bloqueado, pedindo, pedirAoVoltar, paginaPronta, saudar, ouvirAoAbrir, naFrente;
+    private boolean bloqueado, pedindo, pedirAoVoltar, paginaPronta, saudar, ouvirAoAbrir, naFrente, retentou, ouvidoPronto;
     private long saiuEm;
     private String copiaEmEspera;
     private SpeechRecognizer ouvido;
@@ -213,9 +213,8 @@ public class MainActivity extends Activity {
 
     /** Avisa a tela, uma vez por desbloqueio, que o app abriu (a saudação é só escrita). Pelo atalho, já começa ouvindo. */
     private void cumprimentar() {
-        if (!paginaPronta || bloqueado) return;
+        if (!paginaPronta || bloqueado || !naFrente) return; // o microfone só abre com o aplicativo na frente; onResume tenta de novo
         if (ouvirAoAbrir) {
-            if (!naFrente) return; // o microfone só abre com o aplicativo na frente; onResume tenta de novo
             ouvirAoAbrir = false;
             saudar = false;
             js("Voz.abriu(true)");
@@ -338,6 +337,16 @@ public class MainActivity extends Activity {
         if (!vozPronta) { falaPendente = t; return; }
         sequencia++;
         if (voz.speak(t, TextToSpeech.QUEUE_FLUSH, null, "f" + sequencia) != TextToSpeech.SUCCESS) js("Voz.falou()");
+        else vigiarFala(sequencia, 0);
+    }
+
+    /** Algumas vozes não avisam que terminaram. Quando o silêncio se confirma, segue como se tivessem avisado; a tela ignora o aviso repetido. */
+    private void vigiarFala(int seq, int quieta) {
+        web.postDelayed(() -> {
+            if (web == null || voz == null || seq != sequencia) return;
+            int q = voz.isSpeaking() ? 0 : quieta + 1;
+            if (q >= 4) js("Voz.falou()"); else vigiarFala(seq, q);
+        }, 500);
     }
 
     private void calar() {
@@ -348,6 +357,11 @@ public class MainActivity extends Activity {
 
     // ---------- microfone ----------
     private void escutar() {
+        retentou = false;
+        iniciarEscuta();
+    }
+
+    private void iniciarEscuta() {
         if (bloqueado) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PEDE_MICROFONE);
@@ -363,6 +377,7 @@ public class MainActivity extends Activity {
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        ouvidoPronto = false;
         ouvido.startListening(i);
     }
 
@@ -393,6 +408,13 @@ public class MainActivity extends Activity {
         }
         @Override public void onError(int e) {
             if (dono != ouvido) return;
+            // Logo depois da digital ou da fala, o serviço de voz pode ainda estar ocupado: tenta mais uma vez antes de avisar.
+            boolean passageiro = e == SpeechRecognizer.ERROR_CLIENT || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || e == SpeechRecognizer.ERROR_AUDIO || e == 11; // 11: serviço desconectado
+            if (passageiro && !retentou && web != null && !ouvidoPronto) {
+                retentou = true;
+                web.postDelayed(() -> { if (dono == ouvido && naFrente && !bloqueado) iniciarEscuta(); }, 500);
+                return;
+            }
             String c;
             switch (e) {
                 case SpeechRecognizer.ERROR_NO_MATCH:
@@ -408,7 +430,7 @@ public class MainActivity extends Activity {
             }
             js("Voz.erro('" + c + "')");
         }
-        @Override public void onReadyForSpeech(Bundle b) { }
+        @Override public void onReadyForSpeech(Bundle b) { if (dono == ouvido) ouvidoPronto = true; }
         @Override public void onBeginningOfSpeech() { }
         @Override public void onBufferReceived(byte[] b) { }
         @Override public void onEndOfSpeech() { }

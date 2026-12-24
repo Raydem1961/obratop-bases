@@ -31,6 +31,7 @@
   let filtro = { tipo: null, cat: null }, baseComp = 'inicial', seg = null, verAlertas = false, com = localStorage.getItem('realizado') !== '1', diaSel = null;
   const hojeYm = () => I.iso(new Date()).slice(0, 7);
   let mudo = localStorage.getItem('mudo') === '1';
+  const jaOuvir = () => localStorage.getItem('ouvirAoAbrir') === '1';
   const nomeMes = s => { const [a, m] = s.split('-'); return I.maiuscula(I.MESES[m - 1].replace('marco', 'março')) + ' de ' + a; };
   const dataCurta = s => s.split('-').reverse().join('/');
 
@@ -140,7 +141,7 @@
       const atalho = N && N.fixarAtalho ? `<section class="cartao atalho"><h2>Microfone na tela inicial</h2><p class="suave">Um botão que abre o aplicativo já ouvindo, depois da digital.</p><button type="button" data-acao="atalho">Colocar na tela inicial</button></section>` : '';
       return `<h1>O que você pode falar</h1><p class="suave">Depois do resumo, toque em <b>Sim</b> para gravar ou em <b>Não</b> para descartar. Para corrigir, toque no microfone e fale a mudança, como “valor cinquenta reais”.</p><section class="cartao" style="margin-bottom:12px"><h2>Seu nome</h2>${formNome()}</section>` + atalho +
         grupos.map(([t, f]) => `<h2>${t}</h2><div class="lista">${f.map(x => `<span class="frase">“${x}”</span>`).join('')}</div>`).join('') +
-        `<h2>Ajustes</h2><div class="acoes"><button type="button" data-acao="mudo">Respostas em voz alta: ${mudo ? 'desligadas' : 'ligadas'}</button><button type="button" data-acao="csv">Exportar para planilha</button><button type="button" data-acao="copia">Salvar cópia de segurança</button></div><p class="suave" style="margin-top:12px">${A.copiaEm ? 'Última cópia em ' + dataCurta(A.copiaEm) + '. ' : ''}Para recuperar uma cópia, diga “restaurar backup”.</p>`;
+        `<h2>Ajustes</h2><div class="acoes"><button type="button" data-acao="ja-ouvir">Abrir o app já ouvindo: ${jaOuvir() ? 'ligado' : 'desligado'}</button><button type="button" data-acao="mudo">Respostas em voz alta: ${mudo ? 'desligadas' : 'ligadas'}</button><button type="button" data-acao="csv">Exportar para planilha</button><button type="button" data-acao="copia">Salvar cópia de segurança</button></div><p class="suave" style="margin-top:12px">${A.copiaEm ? 'Última cópia em ' + dataCurta(A.copiaEm) + '. ' : ''}Para recuperar uma cópia, diga “restaurar backup”.</p>`;
     }
   };
   function desenhar(topo) {
@@ -253,8 +254,8 @@
     },
     // O app saiu da tela: para de ouvir, sem gravar nada.
     pausa() { calar(); if (ouvindo) { parar(); mostrar(A.pend ? 'Ainda não gravei.' : '', A.pend ? pedeResposta() : 'Toque no microfone para falar.'); } },
-    // O app acabou de ser desbloqueado. A saudação é só escrita; pelo atalho da tela inicial, já começa ouvindo.
-    abriu(ouvir) { if (ouvir && !ouvindo) { calar(); tentativas = 0; escutar(); } },
+    // O app acabou de ser desbloqueado. A saudação é só escrita; pelo atalho, ou se a pessoa ligou esse ajuste, já começa ouvindo.
+    abriu(ouvir) { if ((ouvir || jaOuvir() && !A.pend) && !ouvindo) { calar(); tentativas = 0; escutar(); } },
     volta() { A.gerarFixas(); avisarNativo(); desenhar(); },
     // true = tratou o botão voltar; false = pode fechar o app
     voltar() {
@@ -315,6 +316,7 @@
     const dia = I.iso(new Date());
     if (b.dataset.acao === 'digitar') { descartar(); fechar(); ir('ajuda'); const i = $('.form-nome input'); i.focus(); i.select(); }
     if (b.dataset.acao === 'atalho') N.fixarAtalho();
+    if (b.dataset.acao === 'ja-ouvir') { localStorage.setItem('ouvirAoAbrir', jaOuvir() ? '0' : '1'); desenhar(); }
     if (b.dataset.acao === 'mudo') { mudo = !mudo; localStorage.setItem('mudo', mudo ? '1' : '0'); if (mudo) calar(); desenhar(); }
     if (b.dataset.acao === 'csv') salvar('financas-' + dia + '.csv', 'text/csv', A.csv());
     if (b.dataset.acao === 'copia') salvarCopia();
