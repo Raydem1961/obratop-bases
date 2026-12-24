@@ -25,6 +25,7 @@
   // Entrega ao Android os textos dos lembretes; a permissão de notificação só é pedida quando há algo agendado.
   const avisarNativo = () => { if (N && N.lembretes) { const l = A.lembretes(); N.lembretes(JSON.stringify(l), A.pediuAgenda === true); A.pediuAgenda = false; } };
   const A = new Assistente(dados, gravar);
+  A.copiaEm = localStorage.getItem('copiaEm') || null;
 
   let tela = 'inicio', ym = I.iso(new Date()).slice(0, 7), ouvindo = false, falando = false, depois = false, tentativas = 0;
   let filtro = { tipo: null, cat: null }, baseComp = 'inicial', seg = null, verAlertas = false, com = localStorage.getItem('realizado') !== '1', diaSel = null;
@@ -75,6 +76,9 @@
 
       const mts = corrente ? A.metas() : [], metas = mts.length ? `<section class="cartao"><h2>Metas</h2>${mts.map(m => `<div class="cat"><div class="topo"><span>${esc(m.nome)}</span><b class="num">${pct(m.parte)}</b></div><div class="trilho"><i class="${m.falta ? m.tem > 0 ? 'meta' : 'nada' : 'cheia'}" style="width:${Math.min(100, m.parte * 100)}%"></i></div><span class="suave"><span class="junto">${brl(m.tem)}</span> de <span class="junto">${brl(m.alvo)}</span>${A.dica(m) ? '. ' + esc(A.dica(m)) : ''}</span></div>`).join('')}</section>` : '';
 
+      const rs = corrente ? A.resumoNovo() : null, linha = (n, v) => `<div class="item"><div>${n}</div><b class="num">${v}</b></div>`;
+      const resumo = rs ? `<section class="cartao resumo"><h2>Resumo de ${A.nomeMes(rs.ym)}</h2>${linha('Entrou', brl(rs.entrou))}${linha('Saiu', brl(rs.saiu))}${linha(rs.sobrou >= 0 ? 'Sobrou' : 'Faltou', brl(Math.abs(rs.sobrou)))}${rs.topo ? linha('Maior peso: ' + esc(rs.topo[0]), brl(rs.topo[1])) : ''}${rs.guardou ? linha(rs.guardou > 0 ? 'Guardou' : 'Tirou da poupança', brl(Math.abs(rs.guardou))) : ''}${A.contraAntes(rs) ? `<p class="suave">${A.contraAntes(rs)}.</p>` : ''}<div class="dupla"><button type="button" data-acao="ouvir-resumo">Ouvir resumo</button><button type="button" data-ym="${rs.ym}">Abrir o mês</button></div></section>` : '';
+
       let comp = '';
       if (p.cat.length) {
         const base = baseComp === 'inicial' ? p.inicial : p.final, esc100 = base > 0, c = G.composicao(p.cat, esc100 ? base : p.saidas, seg), s = c.seg.find(x => x.n === seg);
@@ -90,7 +94,7 @@
       const evol = p.ls.some(l => l.pago) || p.plano.length ? `<section class="cartao"><h2>Saldo dia a dia</h2><p class="leitura" id="leitura-linha"></p>${G.linha(A.diario(ym, C), p.inicial)}<p class="suave legenda"><span><i class="tracejado"></i>Saldo inicial</span>${prev ? '<span><i class="tracejado azul"></i>Previsto</span>' : ''}</p></section>` : '';
       const ks = Object.keys(lim), limites = ks.length ? `<section class="cartao"><h2>Limites do mês</h2>${ks.map(c => { const v = g[c] || 0, M = lim[c]; return `<div class="cat"><div class="topo"><span>${esc(c)}</span><b class="num">${pct(v / M)}</b></div><div class="trilho"><i class="${v > M ? 'estouro' : v ? '' : 'nada'}" style="width:${Math.min(100, v / M * 100)}%"></i></div>${v > M ? `<span class="passou">Passou ${brl(v - M)} do limite de ${brl(M)}</span>` : `<span class="suave">Restam ${brl(M - v)} de ${brl(M)}</span>`}</div>`; }).join('')}</section>` : '';
       const seis = ultimos(), hist = seis.some(m => m.entradas || m.saidas) ? `<section class="cartao"><h2>${com ? 'Meses passados e próximos' : 'Últimos 6 meses'}</h2><p class="suave">Toque em um mês para abrir.</p>${G.meses(seis, ym)}<p class="suave legenda"><span><i class="rec"></i>Receitas</span><span><i class="des"></i>Despesas</span>${seis.some(m => m.aReceber || m.aPagar) ? '<span><i class="listra cinza"></i>Agendado</span>' : ''}</p></section>` : '';
-      return topo + alertas + barraMes() + caixas + (p.ls.length || p.plano.length || Object.keys(g).length ? '' : '<p class="vazio">Nada lançado neste mês. Toque no microfone e diga: “gastei trinta reais na padaria”.</p>') + metas + proximos + evol + comp + limites + hist;
+      return topo + alertas + barraMes() + caixas + (p.ls.length || p.plano.length || Object.keys(g).length ? '' : '<p class="vazio">Nada lançado neste mês. Toque no microfone e diga: “gastei trinta reais na padaria”.</p>') + resumo + metas + proximos + evol + comp + limites + hist;
     },
     lancamentos() {
       const f = filtro, fimMes = I.iso(new Date(+ym.slice(0, 4), +ym.slice(5), 0));
@@ -124,6 +128,7 @@
     ajuda() {
       const grupos = [['Lançar', ['Gastei 45 reais e 90 no mercado no Pix ontem', 'Recebi 3 mil de salário', 'Comprei uma TV de 2.400 em 10 vezes no cartão', 'Gastei 45 no mercado e 30 na farmácia', 'Estorno de 50 reais do mercado']],
         ['Cartão de crédito', ['Meu cartão fecha dia 25 e vence dia 5', 'Gastei 80 reais no posto no crédito', 'Quanto está a fatura do cartão?', 'Paguei a fatura do cartão', 'Paguei 500 reais da fatura', 'Quantas parcelas faltam?']],
+        ['Comparar e resumir', ['Qual foi meu maior gasto do mês?', 'Com o que mais gastei?', 'Gastei mais que no mês passado?', 'Quanto gastei no Pix esta semana?', 'Quanto gastei nos últimos 15 dias?', 'Resumo do mês passado', 'Salvar cópia de segurança']],
         ['Metas', ['Quero juntar 5 mil reais para a viagem até julho', 'Guardei 200 reais para a viagem', 'Guardar 300 reais para a viagem todo dia 5', 'Já tenho 1.000 reais na meta viagem', 'Quanto falta para a viagem?', 'Mudar a meta viagem para 6 mil', 'Apagar meta viagem']],
         ['Poupança', ['Guardei 200 reais na poupança', 'Tirei 100 reais da poupança', 'Tenho 3 mil na poupança', 'Quanto tenho na poupança?']],
         ['Agendar', ['Agendar pagamento de 300 reais do dentista para dia 15', 'Programar recebimento de mil reais do cliente para 20 de janeiro', 'Conta de luz de 180 reais vence dia 10', 'Paguei a conta de luz', 'Paguei 100 reais da conta de luz', 'Adiar a luz para dia 20']],
@@ -135,7 +140,7 @@
       const atalho = N && N.fixarAtalho ? `<section class="cartao atalho"><h2>Microfone na tela inicial</h2><p class="suave">Um botão que abre o aplicativo já ouvindo, depois da digital.</p><button type="button" data-acao="atalho">Colocar na tela inicial</button></section>` : '';
       return `<h1>O que você pode falar</h1><p class="suave">Depois de ouvir o resumo, diga “sim” para gravar, “não” para descartar, ou a correção, como “valor cinquenta reais”.</p><section class="cartao" style="margin-bottom:12px"><h2>Seu nome</h2>${formNome()}</section>` + atalho +
         grupos.map(([t, f]) => `<h2>${t}</h2><div class="lista">${f.map(x => `<span class="frase">“${x}”</span>`).join('')}</div>`).join('') +
-        `<h2>Ajustes</h2><div class="acoes"><button type="button" data-acao="mudo">Respostas em voz alta: ${mudo ? 'desligadas' : 'ligadas'}</button><button type="button" data-acao="csv">Exportar para planilha</button><button type="button" data-acao="copia">Salvar cópia de segurança</button></div><p class="suave" style="margin-top:12px">Para recuperar uma cópia, diga “restaurar backup”.</p>`;
+        `<h2>Ajustes</h2><div class="acoes"><button type="button" data-acao="mudo">Respostas em voz alta: ${mudo ? 'desligadas' : 'ligadas'}</button><button type="button" data-acao="csv">Exportar para planilha</button><button type="button" data-acao="copia">Salvar cópia de segurança</button></div><p class="suave" style="margin-top:12px">${A.copiaEm ? 'Última cópia em ' + dataCurta(A.copiaEm) + '. ' : ''}Para recuperar uma cópia, diga “restaurar backup”.</p>`;
     }
   };
   function desenhar(topo) {
@@ -192,9 +197,10 @@
   function calar() { falando = false; depois = false; if (N) N.calar(); else if (window.speechSynthesis) speechSynthesis.cancel(); }
   function responder(r, ouvido) {
     if (r.gravou && /^(Agendado|Cartão gravado|Gravad)/.test(r.fala) && A.planejados(I.iso(I.somaDia(new Date(), 45))).length) A.pediuAgenda = true; // avisarNativo roda logo depois, no setTimeout da gravação
-    if (r.tela) { tela = r.tela; filtro = { tipo: null, cat: null }; if (tela === 'inicio') ym = hojeYm(); }
+    if (r.tela) { tela = r.tela; filtro = { tipo: null, cat: null }; if (tela === 'inicio') ym = r.ym || hojeYm(); }
     desenhar(!!r.tela); mostrar(ouvido, r.fala); $('#conversa').classList.toggle('com-alerta', !!r.alerta); falar(r.fala, r.ouvir);
     if (r.atalho) { if (N && N.fixarAtalho) N.fixarAtalho(); else mostrar('', 'Este aparelho não permite criar o atalho por aqui.'); }
+    if (r.copia) salvarCopia();
     if (r.restaurar) {
       if (N) N.abrirCopia();
       else { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => i.files[0].text().then(Voz.copiaLida); i.click(); }
@@ -233,13 +239,22 @@
     falou() { if (!falando) return; falando = false; if (depois) { depois = false; escutar(); } },
     copiaLida(t) { calar(); if (!t) return mostrar('', 'Nenhum arquivo foi lido. Nada foi alterado.'); responder(A.proporRestauracao(t), ''); },
     aviso(t) { mostrar('', t); },
+    // O arquivo ficou mesmo salvo. Se era a cópia de segurança, o próximo lembrete fica para daqui a um mês.
+    salvou() {
+      if (exportando !== 'copia') return mostrar('', 'Arquivo salvo.');
+      A.copiaEm = I.iso(new Date()); localStorage.setItem('copiaEm', A.copiaEm); A.pediuAgenda = true; avisarNativo(); desenhar();
+      mostrar('', 'Cópia salva. Vou lembrar de novo daqui a um mês. Se ela ficou só no celular, salve outra no Google Drive.');
+    },
     // O app saiu da tela: para de ouvir, sem gravar nada.
     pausa() { calar(); if (ouvindo) { parar(); mostrar(A.pend ? 'Ainda não gravei.' : '', A.pend ? 'Toque no microfone e diga “sim” para gravar.' : 'Toque no microfone para falar.'); } },
     // O app acabou de ser desbloqueado: cumprimenta em voz alta, sem dizer valores.
     // Pelo atalho da tela inicial, abre já ouvindo, sem a saudação falada.
     abriu(ouvir) {
       if (ouvindo) return;
-      if (ouvir) { calar(); tentativas = 0; escutar(); } else if (!A.pend) falar(A.boasVindas(), false);
+      if (ouvir) { calar(); tentativas = 0; escutar(); } else if (!A.pend) {
+        const r = A.resumoNovo(), novo = r && localStorage.getItem('resumo') !== r.ym; if (novo) localStorage.setItem('resumo', r.ym);
+        falar(A.boasVindas() + (novo ? ' O resumo de ' + A.nomeMes(r.ym) + ' está pronto.' : ''), false);
+      }
     },
     volta() { A.gerarFixas(); avisarNativo(); desenhar(); },
     // true = tratou o botão voltar; false = pode fechar o app
@@ -257,9 +272,12 @@
     calar(); tentativas = 0; escutar();
   };
   $('#descartar').onclick = descartar;
-  function salvar(nome, tipo, texto) {
+  let exportando = '';
+  const salvarCopia = () => salvar('financas-copia-' + I.iso(new Date()) + '.json', 'application/json', JSON.stringify(A.d), 'copia');
+  function salvar(nome, tipo, texto, que) {
+    exportando = que || '';
     if (N) return N.exportar(nome, tipo, texto);
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nome; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nome; a.click(); Voz.salvou();
   }
   document.addEventListener('submit', e => {
     e.preventDefault(); if (!e.target.matches('.form-nome')) return;
@@ -270,7 +288,9 @@
   });
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tela === 'inicio' && tela === 'inicio') { ym = hojeYm(); seg = null; } // já está no Início: volta para o mês atual
     if (b.dataset.tela) { filtro = { tipo: null, cat: null }; if (!A.pend && !ouvindo) { calar(); fechar(); } ir(b.dataset.tela); }
+    if (b.dataset.ir === 'copia') return salvarCopia();
     if (b.dataset.ir) {
       const d = b.dataset.ir;
       filtro = { tipo: d === 'receitas' ? 'receita' : d === 'despesas' ? 'despesa' : null, cat: d.startsWith('cat:') ? d.slice(4) : null };
@@ -283,7 +303,7 @@
     if (b.dataset.dia) { diaSel = diaSel === b.dataset.dia ? null : b.dataset.dia; desenhar(); }
     if (b.dataset.base) { baseComp = b.dataset.base; seg = null; desenhar(); }
     if (b.dataset.seg) { seg = seg === b.dataset.seg ? null : b.dataset.seg; desenhar(); }
-    if (b.dataset.ym) { ym = b.dataset.ym; seg = null; desenhar(); }
+    if (b.dataset.ym) { ym = b.dataset.ym; seg = null; desenhar(!!b.closest('.resumo')); }
     if (b.dataset.acao === 'alertas') { verAlertas = !verAlertas; desenhar(); }
     if (b.dataset.acao === 'inicial' && !A.pend && !ouvindo) mostrar('Saldo inicial é quanto você tinha no começo do mês.', 'Para mudar, toque no microfone e diga: “meu saldo inicial é cinco mil reais”.');
     if (b.dataset.mes) { seg = null; diaSel = null; ym = I.somaMes(ym + '-01', +b.dataset.mes).slice(0, 7); desenhar(); }
@@ -292,7 +312,8 @@
     if (b.dataset.acao === 'atalho') N.fixarAtalho();
     if (b.dataset.acao === 'mudo') { mudo = !mudo; localStorage.setItem('mudo', mudo ? '1' : '0'); if (mudo) calar(); desenhar(); }
     if (b.dataset.acao === 'csv') salvar('financas-' + dia + '.csv', 'text/csv', A.csv());
-    if (b.dataset.acao === 'copia') salvar('financas-copia-' + dia + '.json', 'application/json', JSON.stringify(A.d));
+    if (b.dataset.acao === 'copia') salvarCopia();
+    if (b.dataset.acao === 'ouvir-resumo') { const r = A.resumoNovo(); if (r && !ouvindo && !A.pend) { calar(); responder(A.r(A.falaResumo(r, 'em ' + A.nomeMes(r.ym))), ''); } }
   });
 
   desenhar(true);

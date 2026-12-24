@@ -438,14 +438,38 @@
     return { texto: norm(x), valor: v ? v.valor : null };
   };
 
+  // O que a pessoa quer somar: "quanto gastei com mercado no Pix esta semana" -> mercado
+  function termoDe(n) {
+    const k = apagaTrechos(n, [acharPagamento(n)]).match(new RegExp('\\b(?:com|em|no|na|de)\\s+(?!(?:' + MESES.join('|') + '|' + SEMANA.join('|') + '|fim|final|mes|ano|semana|total|dias?|ultim[oa]s?|hoje|ontem|anteontem|media|que|cartao|\\d+)\\b)(?:o |a )?([a-z0-9]+)'));
+    return k ? k[1] : null;
+  }
   function periodo(n, hoje) {
     const Y = hoje.getFullYear(), M = hoje.getMonth(), m = n.match(new RegExp('\\b(' + MESES.join('|') + ')\\b'));
-    const mes = (a, b, nome) => ({ de: iso(new Date(a, b, 1)), ate: iso(new Date(a, b + 1, 0)), nome });
+    const mes = (a, b, nome) => ({ de: iso(new Date(a, b, 1)), ate: iso(new Date(a, b + 1, 0)), nome, u: 'mes' });
+    let k;
     if (/\bhoje\b/.test(n)) return { de: iso(hoje), ate: iso(hoje), nome: 'hoje' };
+    if (/\banteontem\b/.test(n)) { const o = iso(somaDia(hoje, -2)); return { de: o, ate: o, nome: 'anteontem' }; }
+    if ((k = n.match(/\bultim[oa]s (\d{1,3}) (dias|semanas|meses)\b/))) {
+      const q = Math.max(1, +k[1]), de = k[2] === 'meses' ? somaMes(iso(hoje), -q) : iso(somaDia(hoje, 1 - q * (k[2] === 'dias' ? 1 : 7)));
+      return { de, ate: iso(hoje), nome: k[2] === 'semanas' ? 'nas últimas ' + q + ' semanas' : 'nos últimos ' + q + ' ' + k[2] };
+    }
+    // "do dia 1 ao dia 15", "entre o dia 5 e o dia 10": sem mês dito, vale o último que já começou.
+    if ((k = n.match(/\b(?:entre (?:os? )?|d[oe] |desde (?:o )?)?dias? (\d{1,2}) (?:a|ao|ate|ate o|e) (?:o )?(?:dia )?(\d{1,2})\b/)) && +k[1] <= +k[2] && +k[2] <= 31 && +k[1]) {
+      const q = m ? MESES.indexOf(m[1]) - (MESES.indexOf(m[1]) > M ? 12 : 0) : M - (/\bmes passado\b/.test(n) || +k[1] > hoje.getDate() ? 1 : 0);
+      return { de: iso(diaNoMes(Y, q, +k[1])), ate: iso(diaNoMes(Y, q, +k[2])), nome: 'do dia ' + k[1] + ' ao dia ' + k[2] + ' de ' + MESES[(q + 12) % 12].replace('marco', 'março') };
+    }
+    if ((k = n.match(/\bdia (\d{1,2})\b/))) { const d = acharData(n, hoje, false); if (d) return { de: d.data, ate: /\bdesde\b/.test(n) ? iso(hoje) : d.data, nome: (/\bdesde\b/.test(n) ? 'desde o' : 'no') + ' dia ' + d.data.slice(8).replace(/^0/, '') + ' de ' + MESES[+d.data.slice(5, 7) - 1].replace('marco', 'março') }; }
+    const diaSem = s => somaDia(hoje, -((hoje.getDay() - SEMANA.indexOf(s) + 7) % 7)), SM = '(' + SEMANA.join('|') + ')(?:[- ]feira)?';
+    if (/\b(fim|final) de semana\b/.test(n)) { const s = diaSem('sabado'), a = somaDia(s, /\b(passado|anterior)\b/.test(n) && [0, 6].includes(hoje.getDay()) ? -7 : 0); return { de: iso(a), ate: iso(somaDia(a, 1)), nome: 'no fim de semana do dia ' + a.getDate() }; }
+    if ((k = n.match(new RegExp('\\bd[ea] ' + SM + ' (?:a|ate) (?:a |o )?' + SM + '\\b')))) {
+      let a = diaSem(k[1]); if (/\bsemana passada\b/.test(n) && a >= somaDia(hoje, -((hoje.getDay() + 6) % 7))) a = somaDia(a, -7);
+      return { de: iso(a), ate: iso(somaDia(a, (SEMANA.indexOf(k[2]) - SEMANA.indexOf(k[1]) + 7) % 7)), nome: 'de ' + k[1].replace('terca', 'terça').replace('sabado', 'sábado') + ' a ' + k[2].replace('terca', 'terça').replace('sabado', 'sábado') + ', a partir do dia ' + a.getDate() };
+    }
+    if (!/\bsemana\b/.test(n) && (k = n.match(new RegExp('\\b(?:na|no|nesta|neste|ultim[oa]) ' + SM + '\\b')))) { const a = diaSem(k[1]); return { de: iso(a), ate: iso(a), nome: (/^s[ae]b|^dom/.test(k[1]) ? 'no ' : 'na ') + k[1].replace('terca', 'terça').replace('sabado', 'sábado') + ', dia ' + a.getDate() }; }
     if (/\bontem\b/.test(n)) { const o = iso(somaDia(hoje, -1)); return { de: o, ate: o, nome: 'ontem' }; }
-    if (/\bsemana\b/.test(n)) { const s = somaDia(hoje, -((hoje.getDay() + 6) % 7) - (/passada/.test(n) ? 7 : 0)); return { de: iso(s), ate: iso(somaDia(s, 6)), nome: /passada/.test(n) ? 'na semana passada' : 'nesta semana' }; }
+    if (/\bsemana\b/.test(n)) { const s = somaDia(hoje, -((hoje.getDay() + 6) % 7) - (/passada/.test(n) ? 7 : 0)); return { de: iso(s), ate: iso(somaDia(s, 6)), nome: /passada/.test(n) ? 'na semana passada' : 'nesta semana', u: 'semana' }; }
     if (/\bmes passado\b/.test(n)) return mes(Y, M - 1, 'no mês passado');
-    if (/\bano\b/.test(n)) return { de: Y + '-01-01', ate: Y + '-12-31', nome: 'neste ano' };
+    if (/\bano\b/.test(n)) { const a = Y - (/\bano passado\b/.test(n) ? 1 : 0); return { de: a + '-01-01', ate: a + '-12-31', nome: a < Y ? 'no ano passado' : 'neste ano', u: 'ano' }; }
     if (m) { const i = MESES.indexOf(m[1]); return mes(i > M ? Y - 1 : Y, i, 'em ' + (i === 2 ? 'março' : m[1])); }
     return mes(Y, M, 'neste mês');
   }
@@ -461,6 +485,8 @@
     if (!n) return { acao: 'nada' };
     if (/^(cancelar?|para|parar|nada|deixa|esquece)$/.test(n)) return { acao: 'nada' };
     if (/^(desfaz|desfazer|desfaca|desfaz isso|voltar atras)\b/.test(n)) return { acao: 'desfazer' };
+    if (/^(?:quero |preciso |pode )?(?:salvar?|salve|faz|fazer|faca|gerar?|gere|criar?|crie|guardar?|guarde)\b.*\b(?:backup|copia(?: de seguranca| d[oe]s? (?:meus )?dados)?)$|^(?:backup|copia de seguranca)$/.test(n)) return { acao: 'copia' };
+    if (/^(quando|qual|ja fiz|tenho)\b.*\b(backup|copia de seguranca|ultima copia)\b/.test(n)) return { acao: 'consulta', que: 'copia' };
     if (/\b(restaurar?|importar?|recuperar?)\b.*\b(backup|copia)\b/.test(n)) return { acao: 'restaurar' };
     const interroga = /^(quanto|quanta|qual|quais|quando|que dia|o que)/.test(n);
     if (!interroga && /\b(cartao|fatura)\b/.test(n) && /\b(fech|venc)/.test(n) && /\d/.test(n) && !/\b(reais|real|gastei|paguei|comprei|conta|apag\w*)\b|r\$/.test(n)) {
@@ -502,7 +528,16 @@
     if ((m = n.match(/^(?:abr\w*|ir para|mostr\w*|ver)\b.*\b(inicio|resumo|lancamentos|extrato|contas|agenda|calendario|metas?|comandos|ajuda)\b/)))
       return { acao: 'tela', tela: { inicio: 'inicio', meta: 'inicio', metas: 'inicio', resumo: 'inicio', lancamentos: 'lancamentos', extrato: 'lancamentos', contas: 'contas', agenda: 'contas', calendario: 'contas', comandos: 'ajuda', ajuda: 'ajuda' }[m[1]] };
     const verboInicial = /^(gastei|paguei|comprei|recebi|ganhei)\b/.test(n);
-    const pergunta = /^(quanto|quanta|qual|quais|como (?:esta|estao|vai|vao|anda|andam)|em quanto tempo|me (diga|fala|mostra)|mostr|resumo|total|saldo$|meu saldo$|o que|tem conta)/.test(n);
+    // "gastei mais que no mês passado?", "comparar com outubro"
+    if (!acharValor(n) && (/^compar/.test(n) || /\bgast\w*\b.*\b(mais|menos)\b.*\bque\b/.test(n) && new RegExp('\\b(passad[oa]|anterior|' + MESES.join('|') + ')\\b').test(n))) {
+      const i = n.search(/\b(do )?que\b/), com = periodo((i > 0 ? n.slice(i) : n).replace(/\banterior\b/, 'passado'), hoje);
+      return { acao: 'consulta', que: 'comparar', periodo: com.ate < iso(hoje) && com.u ? com : periodo('mes passado', hoje), termo: /^compar/.test(n) ? null : termoDe(i > 0 ? n.slice(0, i) : n) };
+    }
+    if (!acharValor(n) && /^(?:eu )?(?:ja )?(?:gastei|estou gastando|to gastando)\b/.test(n)) {
+      if (/\bque (?:eu )?(?:recebi|ganhei|entrou)\b/.test(n)) return { acao: 'consulta', que: 'resumo', periodo: periodo(n, hoje) };
+      if (/\b(muito|demais|pouco)(?: (?:n?esse|n?este|no) mes)?$/.test(n)) return { acao: 'consulta', que: 'comparar', periodo: periodo('mes passado', hoje), termo: null };
+    }
+    const pergunta = /^(quanto|quanta|(?:onde|em que|com (?:o )?que|no que)\b.*\bgast|(?:o |a |os |as )?(?:meus? |minhas? )?maior(?:es)? (?:gasto|despesa|compra)|qual|quais|como (?:foi|foram|esta|estao|vai|vao|anda|andam)|em quanto tempo|me (diga|fala|mostra)|mostr|resumo|total|saldo$|meu saldo$|o que|tem conta)/.test(n);
     if (/^quando\b.*\b(fatura|cartao)\b/.test(n)) return { acao: 'consulta', que: 'fatura' };
     if (/\b(atalho|botao|microfone)\b.*\btela inicial\b/.test(n)) return { acao: 'atalho' };
     const quer = n.match(/^(?:eu )?(?:quero|preciso) (economizar|guardar|juntar|poupar)\b/);
@@ -515,9 +550,11 @@
     if (pergunta) {
       const p = periodo(n, hoje);
       if (/\b(posso|da (?:pra|para)|consigo)\b.*\bgast/.test(n)) return { acao: 'consulta', que: 'podeGastar' };
+      const cat = /^(onde|em que|com (?:o )?que|no que)\b|\b(qual|quais)\b.*\bcategorias?\b/.test(n);
+      if (/\bgast|\bdespesa|\bcompra/.test(n) && (cat || /\bmaior(es)?\b|\bmais (car[oa]s?|alt[oa]s?)\b/.test(n))) return { acao: 'consulta', que: 'maior', cat, varios: /\b(maiores|quais|car[oa]s|alt[oa]s)\b/.test(n), periodo: p, termo: cat ? null : termoDe(n), pagamento: (acharPagamento(n) || {}).pagamento };
       if (/\bmetas?\b/.test(n)) return { acao: 'consulta', que: 'metas', texto: n };
       if (/\bparcelas?\b/.test(n)) return { acao: 'consulta', que: 'parcelas' };
-      if (/\bfaturas?\b/.test(n) || /\bcartao\b/.test(n) && !/\bdebito\b/.test(n)) return { acao: 'consulta', que: 'fatura' };
+      if (/\bfaturas?\b/.test(n) || /\bcartao\b/.test(n) && !/\bdebito\b|\b(gastei|comprei|paguei)\b/.test(n)) return { acao: 'consulta', que: 'fatura' };
       if (POUP.test(n) || /\bguardad[oa]\b/.test(n)) return { acao: 'consulta', que: 'guardado' };
       if (/\b(previst[oa]|previsao|projetad[oa]|vou ter|vai (?:sobrar|ficar))\b/.test(n) || /\bsaldo\b.*\b(fim|final) (do|de)\b/.test(n)) {
         let ate = acharData(n, hoje, true), k = n.match(new RegExp('\\b(' + MESES.join('|') + ')\\b'));
@@ -533,10 +570,9 @@
       if (/\bsaldo\b|\btenho\b(?!.*pagar)/.test(n)) return { acao: 'consulta', que: 'saldo' };
       if (/\b(pagar|vence|vencem|vencendo|devo|contas|atrasad)/.test(n)) return { acao: 'consulta', que: 'contas' };
       if (/\b(limite|orcamento|sobra|falta)\b/.test(n)) return { acao: 'consulta', que: 'limite', categoria: acharCategoria(n, 'despesa') };
-      if (/\b(recebi|ganhei|entrou|receitas?)\b/.test(n)) return { acao: 'consulta', que: 'receita', periodo: p };
+      if (/\b(recebi|ganhei|entrou|receitas?)\b/.test(n)) return { acao: 'consulta', que: 'receita', periodo: p, pagamento: (acharPagamento(n) || {}).pagamento };
       if (/\b(gast|pague|despesa|comprei)/.test(n)) {
-        const k = n.match(/\b(?:com|em|no|na|de)\s+(?!janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|mes|ano|semana|total)(?:o |a )?([a-z0-9]+)/);
-        return { acao: 'consulta', que: 'despesa', periodo: p, termo: k ? k[1] : null };
+        return { acao: 'consulta', que: 'despesa', periodo: p, pagamento: (acharPagamento(n) || {}).pagamento, termo: termoDe(n) };
       }
       return { acao: 'consulta', que: 'resumo', periodo: p };
     }

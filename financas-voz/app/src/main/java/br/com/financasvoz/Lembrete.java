@@ -72,8 +72,8 @@ public class Lembrete extends BroadcastReceiver {
         PendingIntent abrir = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         // Com a tela bloqueada aparece só a versão sem nomes nem valores.
         Notification publica = new Notification.Builder(c, CANAL).setSmallIcon(R.drawable.aviso).setContentTitle("Finanças por Voz")
-                .setContentText("Você tem itens na agenda.").build();
-        n.notify(1, new Notification.Builder(c, CANAL).setSmallIcon(R.drawable.aviso).setContentTitle("Agenda de pagamentos e recebimentos")
+                .setContentText("Você tem um aviso no aplicativo.").build();
+        n.notify(1, new Notification.Builder(c, CANAL).setSmallIcon(R.drawable.aviso).setContentTitle("Seu lembrete de hoje")
                 .setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setContentIntent(abrir).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publica).build());
     }

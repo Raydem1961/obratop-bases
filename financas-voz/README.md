@@ -16,6 +16,8 @@ Compras no crédito entram na fatura e só saem do saldo quando ela é paga. Din
 
 Uma meta é uma parte da poupança com nome, valor e, se a pessoa quiser, prazo. O atalho "Falar gasto" abre o aplicativo já ouvindo, depois do desbloqueio.
 
+No começo do mês aparece o resumo do mês anterior. Uma vez por mês o aplicativo lembra de salvar uma cópia de segurança, e avisa quando uma categoria passa do que a pessoa costuma gastar.
+
 Os dados ficam em um arquivo privado do aplicativo. O backup do Android pode incluir esse arquivo na conta Google da pessoa, se estiver ligado no celular. O aplicativo não tem permissão de internet, mas o reconhecimento de voz do celular pode processar o áudio nos servidores do fornecedor.
 
 Testes: `node --test testes/testes.js`

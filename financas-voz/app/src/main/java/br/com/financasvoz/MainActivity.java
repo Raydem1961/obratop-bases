@@ -451,7 +451,7 @@ public class MainActivity extends Activity {
                 if (o == null) throw new IOException("sem acesso");
                 o.write(c.getBytes(StandardCharsets.UTF_8));
                 o.flush();
-                js("Voz.aviso('Arquivo salvo.')");
+                js("Voz.salvou()");
             } catch (IOException | RuntimeException e) {
                 js("Voz.aviso('Não consegui salvar o arquivo. Tente de novo.')");
             }

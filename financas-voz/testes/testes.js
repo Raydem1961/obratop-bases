@@ -311,3 +311,37 @@ t('nome: M e N no final', () => {
     const s = novo(); s.f('meu nome é ' + ditas[0]); ditas.slice(1).forEach(x => s.f(x)); a.equal(s.a.pend && s.a.pend.nome, e, ditas.join(' > ')); }
   a.ok(I.grafias('Mayron').slice(0, 2).includes('Mayrom')); a.ok(I.grafias('Mairon').includes('Mayrom')); a.deepEqual(I.grafias('Ana'), []);
 });
+const dia = (...a) => () => new Date(...a);
+t('perguntas: maior gasto, comparar, pagamento e período', () => {
+  const s = novo(); // 23/12/2026, quarta-feira
+  s.f('meu saldo inicial é 5000', 'sim', 'gastei 200 no mercado no pix dia 10 de novembro', 'sim', 'gastei 100 no mercado dia 28 de novembro', 'sim', 'gastei 90 na farmácia no pix ontem', 'sim', 'gastei 150 no mercado no pix hoje', 'sim', 'gastei 300 no mercado no débito dia 5', 'sim', 'gastei 40 de uber em dinheiro dia 6', 'sim');
+  const q = (f, re) => { a.match(s.f(f).fala, re, f); a.equal(s.a.pend, null, f); };
+  q('qual foi meu maior gasto do mês', /maior gasto neste mês foi Mercado, R\$ 300,00, 5 de dezembro.*mais pesou foi \S+, com R\$ 450,00/); q('maior gasto da semana', /nesta semana foi Mercado, R\$ 150,00, hoje/); q('quais foram meus maiores gastos', /R\$ 300,00.*R\$ 150,00.*R\$ 90,00/);
+  q('com o que mais gastei', /você gastou mais com \S+, com R\$ 450,00; Saúde/); q('onde gastei mais no mês passado', /No mês passado.*R\$ 300,00/); q('em que categoria eu mais gastei', /R\$ 450,00/);
+  for (const f of ['gastei mais que no mês passado', 'eu gastei mais do que no mês passado', 'estou gastando menos que o mês passado', 'comparar com o mês passado', 'gastei mais que em novembro', 'quanto gastei a mais que no mês passado']) q(f, /R\$ 580,00 neste mês.*até o dia 23, eram R\$ 200,00. São R\$ 380,00 a mais, ou 190%. O total .* foi R\$ 300,00/);
+  q('gastei mais com mercado que no mês passado', /R\$ 450,00 com mercado/); q('gastei mais que na semana passada', /R\$ 240,00 nesta semana|Não tenho gastos/); q('gastei mais que no ano passado', /Não tenho gastos/);
+  q('quanto gastei no pix esta semana', /R\$ 240,00 no Pix nesta semana/); q('quanto gastei com mercado no pix', /R\$ 150,00 com mercado no Pix neste mês/); q('quanto gastei em dinheiro', /R\$ 40,00 em dinheiro/); q('quanto gastei no débito no mês passado', /R\$ 0,00 no débito no mês passado/); q('quanto gastei no cartão de crédito', /R\$ 0,00 no cartão de crédito/);
+  q('quanto gastei nos últimos 2 dias', /R\$ 240,00 nos últimos 2 dias/); q('quanto gastei do dia 1 ao dia 10', /R\$ 340,00 do dia 1 ao dia 10 de dezembro/); q('quanto gastei no dia 5', /R\$ 300,00 no dia 5 de dezembro/); q('quanto gastei nos últimos 3 meses', /R\$ 880,00/); q('quanto gastei anteontem', /R\$ 0,00 anteontem/);
+  q('quanto gastei com mercado', /R\$ 450,00 com mercado neste mês/); q('quanto gastei', /gastou R\$ 580,00 neste mês/); q('resumo do mês passado', /entrou R\$ 0,00 e saiu R\$ 300,00.*maior peso/); a.equal(s.f('resumo do mês passado').ym, '2026-11');
+  a.match(s.f('gastei mais 50 no mercado').fala, /R\$ 50,00/);
+});
+t('resumo do mês, gasto fora do comum e cópia', () => {
+  const s = novo(); let agora = dia(2026, 8, 1, 10); s.a.agora = () => agora();
+  for (const m of [8, 9, 10]) { agora = dia(2026, m, 3, 10); s.f('gastei 400 no mercado', 'sim', 'recebi 3000 de salário', 'sim', 'gastei 60 de uber', 'sim'); }
+  const fora = () => s.a.alertas().filter(x => x.chave.startsWith('fora')).map(x => x.texto);
+  s.f('guardei 100 na poupança', 'sim'); agora = dia(2026, 11, 1, 10); const r = s.a.resumoNovo(); a.deepEqual([r.ym, r.entrou, r.saiu, r.sobrou, r.guardou, r.antes], ['2026-11', 300000, 46000, 254000, 10000, 46000]);
+  a.match(s.a.falaResumo(r, 'em novembro'), /Em novembro, entrou R\$ 3\.000,00 e saiu R\$ 460,00. Sobrou R\$ 2\.540,00.*Você guardou R\$ 100,00. Saiu o mesmo que em outubro/); agora = dia(2026, 11, 8); a.equal(s.a.resumoNovo(), null);
+  s.f('gastei 450 no mercado', 'sim'); a.deepEqual(fora(), []); a.match(s.f('gastei 60 no mercado', 'sim').fala, /Atenção: \S+ já soma R\$ 510,00 neste mês, acima do que você costuma gastar no mês inteiro, R\$ 400,00/); a.equal(fora().length, 1);
+  s.f('gastei 90 de uber', 'sim'); a.equal(fora().length, 1); s.f('limite de 600 para mercado', 'sim'); a.equal(fora().length, 0);
+  a.ok(s.a.d.lancamentos.length >= 10); const cop = () => s.a.alertas().some(x => x.chave === 'copia'), dias = () => Object.entries(s.a.lembretes()).filter(x => /cópia/.test(x[1])).map(x => x[0]);
+  a.ok(cop()); a.deepEqual(dias(), ['2027-01-01']); a.match(s.a.lembretes()['2027-01-01'], /resumo de dezembro/); s.a.copiaEm = '2026-11-08'; a.ok(cop()); a.equal(dias()[0], '2026-12-08'); s.a.copiaEm = '2026-12-08'; a.ok(!cop()); a.deepEqual(dias(), ['2027-01-08']); s.a.copiaEm = '2026-10-31'; a.ok(dias().includes('2026-12-31'));
+  for (const f of ['salvar cópia de segurança', 'fazer backup', 'fazer uma cópia dos meus dados']) a.ok(s.f(f).copia, f); a.ok(s.f('restaurar backup').restaurar); a.match(s.f('quando foi a última cópia').fala, /31 de outubro/); a.ok(!s.f('gastei 10 na cópia da chave').copia); s.f('não');
+  const n = novo(); n.a.agora = dia(2026, 11, 1); a.equal(n.a.resumoNovo(), null); a.deepEqual(n.a.alertas(), []); // quem acabou de começar não recebe nada disso
+});
+t('perguntas: dias da semana e formas soltas', () => {
+  const s = novo(); // quarta, 23/12/2026
+  s.f('gastei 10 no mercado dia 19', 'sim', 'gastei 20 no mercado dia 20', 'sim', 'gastei 40 no mercado dia 21', 'sim', 'gastei 80 no mercado dia 18', 'sim');
+  for (const [f, re] of [['quanto gastei no fim de semana', /R\$ 30,00 no fim de semana do dia 19/], ['quanto gastei de segunda a sexta', /R\$ 40,00 de segunda a sexta, a partir do dia 21/], ['quanto gastei na segunda', /R\$ 40,00 na segunda, dia 21/], ['quanto gastei na sexta-feira', /R\$ 80,00 na sexta, dia 18/], ['quanto gastei com mercado no sábado', /R\$ 10,00 com mercado no sábado, dia 19/],
+    ['gastei mais do que recebi', /entrou R\$ 0,00 e saiu R\$ 150,00/], ['gastei muito esse mês', /você gastou R\$ 150,00/], ['como foi meu mês', /saiu R\$ 150,00/], ['quanto gastei esta semana', /R\$ 40,00 nesta semana/]]) { a.match(s.f(f).fala, re, f); a.equal(s.a.pend, null, f); }
+  a.ok(s.f('backup').copia); a.match(s.f('gastei muito dinheiro na festa').fala, /valor/);
+});

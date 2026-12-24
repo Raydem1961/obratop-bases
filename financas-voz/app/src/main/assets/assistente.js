@@ -257,13 +257,65 @@
       }
       return dias;
     }
+    // ---------- cópia de segurança ----------
+    // copiaEm é o dia da última cópia salva; quem cuida dele é a tela. Com poucos lançamentos ainda não vale incomodar.
+    copiaVence() { return this.d.lancamentos.length < 10 ? null : this.copiaEm ? I.somaMes(this.copiaEm, 1) : iso(this.hoje); }
+
+    // ---------- resumo e comparações ----------
+    nomeMes(ym) { return I.MESES[+ym.slice(5) - 1].replace('marco', 'março'); }
+    mesAntes(ym, k) { return I.somaMes(ym + '-01', -(k || 1)).slice(0, 7); }
+    /* Números de um mês, os mesmos da tela inicial. antes é o que saiu no mês anterior, ou null se não havia nada anotado. */
+    resumoMes(ym) {
+      const p = this.painel(ym), a = this.painel(this.mesAntes(ym)), feitos = p.ls.filter(l => l.pago);
+      return { ym, vazio: !feitos.length, entrou: p.entradas, saiu: p.saidas, sobrou: p.entradas - p.saidas, topo: p.cat[0] || null, guardou: this.soma(feitos, 'guardar') - this.soma(feitos, 'resgatar'), antes: a.saidas || null };
+    }
+    contraAntes(r) {
+      if (!r.antes || r.ym >= iso(this.hoje).slice(0, 7)) return '';
+      const d = r.saiu - r.antes, m = this.nomeMes(this.mesAntes(r.ym));
+      return d ? 'Saiu ' + brl(Math.abs(d)) + ' a ' + (d > 0 ? 'mais' : 'menos') + ' que em ' + m : 'Saiu o mesmo que em ' + m;
+    }
+    falaResumo(r, nome) {
+      if (r.vazio) return 'Nada anotado ' + nome + '.';
+      return [I.maiuscula(nome) + ', entrou ' + brl(r.entrou) + ' e saiu ' + brl(r.saiu), (r.sobrou >= 0 ? 'Sobrou ' : 'Faltou ') + brl(Math.abs(r.sobrou)), r.topo && 'O maior peso foi ' + r.topo[0] + ', com ' + brl(r.topo[1]),
+        r.guardou && (r.guardou > 0 ? 'Você guardou ' : 'Você tirou da poupança ') + brl(Math.abs(r.guardou)), this.contraAntes(r)].filter(Boolean).join('. ') + '.';
+    }
+    // Nos primeiros dias do mês, o resumo do mês que terminou.
+    resumoNovo() {
+      const h = iso(this.hoje); if (+h.slice(8) > 7) return null;
+      const r = this.resumoMes(this.mesAntes(h.slice(0, 7))); return r.vazio ? null : r;
+    }
+    comparar(c) {
+      const h = iso(this.hoje), a = c.periodo, u = a.u, dia = +h.slice(8), com = c.termo ? ' com ' + c.termo : '';
+      const de = u === 'semana' ? iso(I.somaDia(this.hoje, -((this.hoje.getDay() + 6) % 7))) : h.slice(0, u === 'ano' ? 4 : 7) + (u === 'ano' ? '-01-01' : '-01');
+      // Compara trechos iguais: do dia 1 ao dia 10 contra do dia 1 ao dia 10.
+      let ate = u === 'semana' ? iso(I.somaDia(I.deIso(a.de), (this.hoje.getDay() + 6) % 7)) : u === 'ano' ? a.de.slice(0, 4) + h.slice(4) : a.de.slice(0, 8) + h.slice(8); if (ate > a.ate) ate = a.ate;
+      const f = (x, y) => this.soma(this.consumo(x, y).filter(l => !c.termo || this.temTermo(l, c.termo)), 'despesa'), ja = f(de, h), parte = f(a.de, ate), tudo = f(a.de, a.ate), d = ja - parte;
+      if (!tudo) return this.r('Não tenho gastos anotados' + com + ' ' + a.nome + ' para comparar. ' + I.maiuscula({ semana: 'nesta semana', ano: 'neste ano' }[u] || 'neste mês') + ', você gastou ' + brl(ja) + com + '.');
+      return this.r('Até hoje, você gastou ' + brl(ja) + com + ' ' + ({ semana: 'nesta semana', ano: 'neste ano' }[u] || 'neste mês') + '. ' + I.maiuscula(a.nome) + ', até ' + (u === 'semana' ? 'o mesmo dia da semana' : u === 'ano' ? 'esta mesma data' : 'o dia ' + (+ate.slice(8))) + ', eram ' + brl(parte) + '. ' +
+        (d ? 'São ' + brl(Math.abs(d)) + ' a ' + (d > 0 ? 'mais' : 'menos') + (parte ? ', ou ' + pct(Math.abs(d) / parte) : '') : 'Está igual') + '.' + (ate < a.ate ? ' O total ' + a.nome + ' foi ' + brl(tudo) + '.' : ''));
+    }
+    temTermo(l, t) { return norm(l.categoria).includes(t) || norm(l.descricao).includes(t); }
+    /* Quanto costuma sair por mês em cada categoria: média dos últimos 3 meses completos. O mês em que a pessoa começou
+       a usar só entra se ela começou logo no início. Precisa de 2 meses, e de gasto na categoria em pelo menos 2 deles. */
+    costume() {
+      const D = this.d.lancamentos, hm = iso(this.hoje).slice(0, 7), prim = D.reduce((x, l) => { const d = l.compra || l.data; return !x || d < x ? d : x; }, ''), g = {};
+      if (!prim) return g;
+      const ini = +prim.slice(8) > 5 ? this.mesAntes(prim.slice(0, 7), -1) : prim.slice(0, 7), ms = [1, 2, 3].map(k => this.mesAntes(hm, k)).filter(m => m >= ini);
+      if (ms.length < 2) return g;
+      ms.forEach(m => Object.entries(this.gastoPorCategoria(m)).forEach(([c, v]) => { if (v > 0) (g[c] = g[c] || []).push(v); }));
+      return Object.fromEntries(Object.entries(g).filter(x => x[1].length > 1).map(([c, v]) => [c, Math.round(v.reduce((a, b) => a + b) / ms.length)]));
+    }
+
     // Texto do lembrete de cada um dos próximos 45 dias, para o Android avisar mesmo com o app fechado.
     lembretes() {
       const L = this.agenda(iso(I.somaDia(this.hoje, 46))), r = {};
       const nomes = x => x.slice(0, 3).map(l => (l.tipo === 'receita' ? 'receber ' : l.tipo === 'guardar' ? 'guardar na ' : l.tipo === 'resgatar' ? 'resgatar da ' : '') + l.descricao + ' ' + brl(l.valor) + (l.auto ? ' (automático)' : '')).join(', ') + (x.length > 3 ? ' e mais ' + (x.length - 3) : '');
       for (let i = 0; i <= 45; i++) {
         const d = iso(I.somaDia(this.hoje, i)), am = iso(I.somaDia(this.hoje, i + 1)), a = L.filter(l => l.data === d), b = L.filter(l => l.data === am);
-        const t = [a.length && 'Hoje: ' + nomes(a), b.length && 'Amanhã: ' + nomes(b)].filter(Boolean).join('. ');
+        const mp = d.slice(8) === '01' && this.mesAntes(d.slice(0, 7)), resumo = mp && this.d.lancamentos.some(l => l.data.slice(0, 7) === mp && l.pago) && 'O resumo de ' + this.nomeMes(mp) + ' está pronto no aplicativo';
+        // Um aviso por mês: no dia em que a cópia completa um mês ou, se nunca houve cópia, no dia 1.
+        const cv = this.copiaVence(), dc = cv && (this.copiaEm ? +this.copiaEm.slice(8) : 1), [aa, mm] = d.split('-').map(Number), copia = cv && d >= cv && d === iso(I.diaNoMes(aa, mm - 1, dc)) && 'Hora de salvar uma cópia de segurança dos seus dados';
+        const t = [a.length && 'Hoje: ' + nomes(a), b.length && 'Amanhã: ' + nomes(b), resumo, copia].filter(Boolean).join('. ');
         if (t) r[d] = t;
       }
       return r;
@@ -281,6 +333,8 @@
         if (v > lim) add('limite!' + c, true, c + ' passou do limite em ' + brl(v - lim), 'cat:' + c);
         else if (v >= lim * 0.8) add('limite' + c, false, c + ' já usou ' + pc(v / lim) + ' do limite', 'cat:' + c);
       }
+      for (const [c, m] of Object.entries(this.costume())) if (!(c in this.d.limites) && g[c] > m * 1.2 && g[c] - m >= 5000)
+        add('fora' + c, false, c + ' já soma ' + brl(g[c]) + ' neste mês, acima do que você costuma gastar no mês inteiro, ' + brl(m), 'cat:' + c);
       const ab = this.agrupar(this.abertas()).filter(l => l.tipo === 'despesa'), d3 = iso(new Date(h.getFullYear(), h.getMonth(), h.getDate() + 3));
       const at = ab.filter(l => l.data < hj), px = ab.filter(l => l.data >= hj && l.data <= d3), soma = x => brl(this.soma(x, 'despesa'));
       if (at.length) add('atrasada', true, (at.length === 1 ? at[0].descricao + ' está atrasada: ' : at.length + ' contas atrasadas, total de ') + soma(at), 'contas');
@@ -289,6 +343,8 @@
       if (neg) add('previsao', false, 'Pelo que está agendado, seu saldo fica negativo ' + this.emData(neg.data) + ': ' + brl(neg.saldo), 'contas');
       const bx = (this.baixas || []).map(id => this.d.lancamentos.find(l => l.id === id)).filter(l => l && l.pago);
       if (bx.length) add('baixas', false, 'Baixa automática: ' + bx.map(l => l.descricao + ' ' + brl(l.valor)).join(', '), 'lancamentos');
+      const cv = this.copiaVence();
+      if (cv && cv <= hj) add('copia', false, (this.copiaEm ? 'Sua última cópia de segurança tem mais de um mês' : 'Você ainda não salvou uma cópia de segurança') + '. Toque aqui para salvar e escolha o Google Drive', 'copia');
       return L.sort((a, b) => b.grave - a.grave);
     }
     saudacao() {
@@ -436,7 +492,7 @@
       if (!this.gravar(this.d)) { this.d = JSON.parse(antes); return this.r('Não consegui gravar no aparelho. Nada foi alterado.', { erro: true }); }
       if (p.desfaz) this.hist.pop(); else { this.hist.push(antes); if (this.hist.length > 20) this.hist.shift(); }
       // Avisa em voz alta só o que esta gravação acabou de provocar.
-      const novos = p.desfaz || p.semAviso ? [] : this.alertas().filter(a => !havia.includes(a.chave) && a.chave !== 'vence');
+      const novos = p.desfaz || p.semAviso ? [] : this.alertas().filter(a => !havia.includes(a.chave) && a.chave !== 'vence' && a.chave !== 'copia');
       const seq = p.seguir && p.seguir();
       if (seq) return { ...seq, fala: feito + ' ' + seq.fala, gravou: true };
       return this.r(feito + (novos.length ? ' Atenção: ' + novos.map(a => a.texto).join('. ') + '.' : ''), { gravou: true, alerta: novos.length > 0 });
@@ -578,6 +634,7 @@
       switch (c.acao) {
         case 'nada': return this.r('Tudo bem.');
         case 'tela': return this.r(c.tela === 'ajuda' ? 'Veja alguns exemplos do que você pode falar.' : 'Pronto.', { tela: c.tela });
+        case 'copia': return this.r('Escolha onde salvar a cópia. O melhor lugar é o Google Drive.', { copia: true });
         case 'restaurar': return this.r('Escolha o arquivo da cópia de segurança.', { restaurar: true });
         case 'nome':
           if (c.apagar) return this.propor({ titulo: 'Apagar nome', resumo: 'Apagar o seu nome do aplicativo', feito: 'Nome apagado.', fazer: () => { d.nome = ''; } });
@@ -693,6 +750,17 @@
     consulta(c) {
       if (c.que === 'nome') return this.r(this.d.nome ? 'Seu nome é ' + this.d.nome + '.' : 'Ainda não sei seu nome. Diga: meu nome é, e o seu nome.');
       if (c.que === 'alertas') { const l = this.alertas(); return this.r(l.length ? l.map(a => a.texto).join('. ') + '.' : 'Nenhum alerta. Está tudo em dia.', { tela: 'inicio' }); }
+      if (c.que === 'copia') return this.r(this.copiaEm ? 'Sua última cópia de segurança foi ' + this.emData(this.copiaEm) + '.' : 'Você ainda não salvou nenhuma cópia. Diga: salvar cópia de segurança.');
+      if (c.que === 'comparar') return this.comparar(c);
+      if (c.que === 'maior') {
+        const p = c.periodo, g = this.consumo(p.de, p.ate).filter(l => (!c.pagamento || l.pagamento === c.pagamento) && (!c.termo || this.temTermo(l, c.termo))).sort((a, b) => b.valor - a.valor), k = {};
+        if (!g.length) return this.r('Não achei gastos ' + p.nome + '.');
+        g.forEach(l => { k[l.categoria] = (k[l.categoria] || 0) + l.valor; });
+        const cs = Object.entries(k).sort((a, b) => b[1] - a[1]), lista = L => L.length > 1 ? L.slice(0, -1).join('; ') + '; e ' + L[L.length - 1] : L[0], um = l => l.descricao + ', ' + brl(l.valor) + ', ' + this.dataFalada(l.compra || l.data);
+        const nomeCat = ([n, v]) => n + ', com ' + brl(v);
+        if (c.cat) return this.r(I.maiuscula(p.nome) + ', você gastou mais com ' + lista(cs.slice(0, 3).map(nomeCat)) + '.');
+        return this.r((c.varios && g.length > 1 ? 'Seus maiores gastos ' + p.nome + ' foram: ' + lista(g.slice(0, 3).map(um)) : 'Seu maior gasto ' + p.nome + ' foi ' + um(g[0])) + '.' + (cs.length > 1 && cs[0][1] !== g[0].valor ? ' A categoria que mais pesou foi ' + nomeCat(cs[0]) + '.' : ''));
+      }
       if (c.que === 'podeGastar') {
         const x = this.podeGastar(), depois = x.depois ? ' Já separei ' + brl(x.depois) + ' para as contas até ' + this.dataFalada(x.ateDepois) + '.' : '';
         return this.r((x.porDia ? 'Você pode gastar até ' + brl(x.porDia) + ' por dia até ' + this.dataFalada(x.fim) + ', já contando o que está agendado.' : 'Pelo que está agendado, não sobra para gastar até ' + this.dataFalada(x.fim) + '.') + depois, { tela: 'inicio' });
@@ -730,17 +798,19 @@
         return this.r(fs.length ? fs.join('. ') + '.' : 'Nenhum limite definido' + (c.categoria ? ' para ' + c.categoria : '') + '.', { tela: 'inicio' });
       }
       const p = c.periodo, ls = this.doPeriodo(p.de, p.ate).filter(l => l.pago);
-      if (c.que === 'receita') return this.r('Você recebeu ' + brl(this.soma(ls, 'receita')) + ' ' + p.nome + '.');
+      if (c.que === 'receita') return this.r('Você recebeu ' + brl(this.soma(ls.filter(l => !c.pagamento || l.pagamento === c.pagamento), 'receita')) + this.via(c.pagamento) + ' ' + p.nome + '.');
       if (c.que === 'despesa') {
-        const g = this.consumo(p.de, p.ate), cc = this.soma(g.filter(l => l.compra), 'despesa');
-        if (!c.termo) return this.r('Você gastou ' + brl(this.soma(g, 'despesa')) + ' ' + p.nome + (cc ? ', sendo ' + brl(cc) + ' no cartão' : '') + '.');
-        const porNome = g.filter(l => norm(l.categoria).includes(c.termo) || norm(l.descricao).includes(c.termo));
-        return this.r('Você gastou ' + brl(this.soma(porNome, 'despesa')) + ' com ' + c.termo + ' ' + p.nome + '.');
+        const g = this.consumo(p.de, p.ate).filter(l => !c.pagamento || l.pagamento === c.pagamento), via = this.via(c.pagamento), cc = this.soma(g.filter(l => l.compra), 'despesa');
+        if (!c.termo) return this.r('Você gastou ' + brl(this.soma(g, 'despesa')) + via + ' ' + p.nome + (cc && !via ? ', sendo ' + brl(cc) + ' no cartão' : '') + '.');
+        const porNome = g.filter(l => this.temTermo(l, c.termo));
+        return this.r('Você gastou ' + brl(this.soma(porNome, 'despesa')) + ' com ' + c.termo + via + ' ' + p.nome + '.');
       }
+      if (p.u === 'mes') { const ym = p.de.slice(0, 7); return this.r(this.falaResumo(this.resumoMes(ym), p.nome), { tela: 'inicio', ym }); }
       const e = this.soma(ls, 'receita'), s = this.soma(ls, 'despesa');
       return this.r(I.maiuscula(p.nome) + ', entrou ' + brl(e) + ' e saiu ' + brl(s) + '. ' + (e >= s ? 'Sobrou ' : 'Faltou ') + brl(Math.abs(e - s)) + '.', { tela: 'inicio' });
     }
 
+    via(pg) { return pg ? { Pix: ' no Pix', Boleto: ' no boleto', Vale: ' no vale', Dinheiro: ' em dinheiro', 'Transferência': ' por transferência', 'Crédito': ' no cartão de crédito', 'Débito': ' no débito' }[pg] || '' : ''; }
     proporRestauracao(texto) {
       let d; try { d = JSON.parse(texto); } catch (e) { d = null; }
       if (!valido(d)) return this.r('Esse arquivo não é uma cópia de segurança válida. Nada foi alterado.');
