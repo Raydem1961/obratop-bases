@@ -72,6 +72,10 @@ button:active { opacity: .82; }
 .cartao h2 { margin: 0 0 10px; }
 .leitura { min-height: 34px; color: var(--suave); font-size: 15px; }
 .leitura b { font-size: 22px; color: var(--tinta); }
+.form-nome { display: flex; gap: 8px; margin-bottom: 4px; } .convite + .form-nome { margin: 0 0 16px; }
+.form-nome input { flex: 1; min-width: 0; min-height: 52px; padding: 0 14px; font: inherit; font-size: 18px; color: var(--tinta); background: var(--fundo); border: 1.5px solid var(--suave); border-radius: 14px; }
+.form-nome input:focus { outline: 3px solid var(--traco); outline-offset: 1px; }
+.form-nome button { min-height: 52px; padding: 0 18px; border-radius: 14px; background: var(--voz); color: var(--voz-tinta); font-weight: 600; }
 .grafias { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 .grafias button { min-height: 48px; padding: 0 18px; border-radius: 14px; background: var(--trilho); font-weight: 600; }
 .troca { display: grid; grid-template-columns: 1fr 1fr; background: var(--fundo); border-radius: 14px; padding: 4px; margin-bottom: 14px; }

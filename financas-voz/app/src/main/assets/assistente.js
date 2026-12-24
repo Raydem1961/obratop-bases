@@ -444,6 +444,14 @@
     proporNome(nome) {
       return this.propor({ tipo: 'nome', nome, titulo: 'Seu nome', resumo: 'Vou chamar você de ' + nome, feito: 'Prazer, ' + nome + '!', fazer: () => { this.d.nome = nome; } });
     }
+    // Nome digitado: o toque em Salvar já é a confirmação. A escrita fica exatamente como a pessoa digitou.
+    digitarNome(texto) {
+      const nome = I.maiuscula(String(texto || '').replace(/\s+/g, ' ').trim().slice(0, 40).trim());
+      if (!nome) return this.r('Digite o seu nome antes de salvar.');
+      const outro = this.pend && this.pend.tipo !== 'nome' ? this.pend : null;
+      this.proporNome(nome); const r = this.executar(this.pend); this.pend = outro;
+      return r;
+    }
     descartar() { this.pend = null; return this.r('Descartado. Nada foi gravado.'); }
 
     achar(alvo, lista) {

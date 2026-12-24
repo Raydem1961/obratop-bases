@@ -300,3 +300,8 @@ t('metas: perguntas, depósito programado e correções', () => {
   z.f('mudar o nome da meta viagem para férias', 'sim'); a.equal(z.a.d.metas[0].nome, 'Férias'); a.match(z.f('qual o saldo da meta férias').fala, /50,00 de/); a.match(z.f('paguei a luz e guardei 100 para o carro').fala, /um por vez/); a.equal(z.a.pend, null); a.equal(z.f('ver metas').tela, 'inicio');
   a.ok(!valido({ ...s.a.d, metas: [{ id: 1, nome: 'x', alvo: 0, base: 0 }] }));
 });
+t('nome digitado', () => {
+  const s = novo(); a.ok(s.a.digitarNome('  thays   da Silva ').gravou); a.equal(s.a.d.nome, 'Thays da Silva'); a.equal(s.a.pend, null);
+  a.ok(!s.a.digitarNome('   ').gravou); a.equal(s.a.d.nome, 'Thays da Silva'); s.f('gastei 45 no mercado'); s.a.digitarNome('McLeod'); a.equal(s.a.d.nome, 'McLeod'); s.f('sim'); a.equal(s.a.d.lancamentos.length, 1);
+  s.f('meu nome é Ana'); s.a.digitarNome('Thays'); a.equal(s.a.pend, null); s.falha = true; a.ok(!s.a.digitarNome('Bia').gravou); a.equal(s.a.d.nome, 'Thays');
+});

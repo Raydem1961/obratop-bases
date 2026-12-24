@@ -34,6 +34,8 @@
   const dataCurta = s => s.split('-').reverse().join('/');
 
   // ---------- telas ----------
+  // O nome é o único dado que também pode ser digitado, porque a voz nem sempre acerta a escrita.
+  const formNome = () => `<form class="form-nome" autocomplete="off"><input name="nome" type="text" maxlength="40" aria-label="Seu nome" placeholder="Digite seu nome" value="${esc(A.d.nome)}" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done"><button type="submit">Salvar</button></form>`;
   const barraMes = () => `<div class="mes"><button type="button" data-mes="-1" aria-label="Mês anterior">‹</button><strong>${nomeMes(ym)}</strong><button type="button" data-mes="1" aria-label="Próximo mês">›</button></div>`;
   const sinal = l => entra(l) ? '+' : '−';
   const item = l => {
@@ -54,7 +56,7 @@
       const hm = hojeYm(), corrente = ym === hm, futuro = ym > hm, temPlano = corrente && A.painel(ym, true).plano.length > 0, C = futuro || com;
       const p = A.painel(ym, C), lim = A.d.limites, g = A.gastoPorCategoria(ym), prev = C && p.plano.length > 0 || futuro, nFinal = prev ? 'previsto' : corrente ? 'atual' : 'final';
       const nome = A.d.nome ? `, ${esc(A.d.nome)}` : '', al = corrente ? A.alertas() : [];
-      const topo = `<h1>${A.saudacao()}${nome}, <span class="junto">seja bem-vindo!</span></h1>` + (A.d.nome ? '' : '<p class="convite">Como você se chama? Toque no microfone e diga “meu nome é”, seguido do seu nome.</p>');
+      const topo = `<h1>${A.saudacao()}${nome}, <span class="junto">seja bem-vindo!</span></h1>` + (A.d.nome ? '' : '<p class="convite">Como você se chama? Toque no microfone e diga “meu nome é”, seguido do seu nome. Se preferir, digite:</p>' + formNome());
       const alerta = x => `<button type="button" class="alerta ${x.grave ? 'grave' : ''}" data-ir="${esc(x.ir)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 20h18.4zM12 10v4.5M12 17.3v.2"/></svg><span><b>${x.grave ? 'Alerta' : 'Atenção'}</b>${esc(x.texto)}</span></button>`;
       const alertas = al.length ? `<section class="alertas" aria-label="Alertas">${(verAlertas ? al : al.slice(0, 2)).map(alerta).join('')}${al.length > 2 ? `<button type="button" class="mais" data-acao="alertas">${verAlertas ? 'Mostrar menos' : 'Ver mais ' + (al.length - 2)}</button>` : ''}</section>` : '';
       const medidor = (f, n, v) => f === null ? `<div class="medida"><span>Saldo ${n} ${v < 0 ? 'negativo' : 'zerado'}: sem percentual</span></div>` : `<div class="medida"><span>${pct(f)} do saldo ${n}</span><div class="trilho claro"><i style="width:${Math.min(100, f * 100)}%"></i></div></div>`;
@@ -131,7 +133,7 @@
         ['Planejar', ['Meu saldo inicial é 5 mil reais', 'Meu saldo é 2 mil reais', 'Limite de 800 reais para mercado']],
         ['Perguntar', ['Quanto posso gastar por dia?', 'Quanto gastei este mês?', 'Quanto gastei com mercado?', 'O que tenho para pagar?', 'Qual meu saldo?', 'Qual a porcentagem de gastos?', 'Quais são os alertas?', 'Qual o saldo previsto para janeiro?', 'Quanto tenho a receber?', 'O que está agendado?']]];
       const atalho = N && N.fixarAtalho ? `<section class="cartao atalho"><h2>Microfone na tela inicial</h2><p class="suave">Um botão que abre o aplicativo já ouvindo, depois da digital.</p><button type="button" data-acao="atalho">Colocar na tela inicial</button></section>` : '';
-      return `<h1>O que você pode falar</h1><p class="suave">Depois de ouvir o resumo, diga “sim” para gravar, “não” para descartar, ou a correção, como “valor cinquenta reais”.</p>` + atalho +
+      return `<h1>O que você pode falar</h1><p class="suave">Depois de ouvir o resumo, diga “sim” para gravar, “não” para descartar, ou a correção, como “valor cinquenta reais”.</p><section class="cartao" style="margin-bottom:12px"><h2>Seu nome</h2>${formNome()}</section>` + atalho +
         grupos.map(([t, f]) => `<h2>${t}</h2><div class="lista">${f.map(x => `<span class="frase">“${x}”</span>`).join('')}</div>`).join('') +
         `<h2>Ajustes</h2><div class="acoes"><button type="button" data-acao="mudo">Respostas em voz alta: ${mudo ? 'desligadas' : 'ligadas'}</button><button type="button" data-acao="csv">Exportar para planilha</button><button type="button" data-acao="copia">Salvar cópia de segurança</button></div><p class="suave" style="margin-top:12px">Para recuperar uma cópia, diga “restaurar backup”.</p>`;
     }
@@ -166,7 +168,7 @@
       if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar, ou o que corrigir.';
     } else if (p && p.tipo === 'nome') {
       const g = I.grafias(p.nome);
-      c.innerHTML = `<p class="grande">${esc(p.nome)}</p>` + (g.length ? `<p class="suave">Ou toque na escrita certa:</p><div class="grafias">${g.map(x => `<button type="button" data-grafia="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '');
+      c.innerHTML = `<p class="grande">${esc(p.nome)}</p>` + (g.length ? `<p class="suave">Ou toque na escrita certa:</p><div class="grafias">${g.map(x => `<button type="button" data-grafia="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '') + '<button type="button" class="mais" data-acao="digitar">Digitar meu nome</button>';
       if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Para corrigir, diga a letra, como “com ípsilon”, ou soletre.';
     } else if (p && p.tipo === 'meta') {
       c.innerHTML = `<p class="grande num">${brl(p.c.valor)}</p><dl><dt>Meta</dt><dd>${esc(p.c.nome)}</dd>${p.c.prazo ? `<dt>Até</dt><dd>${dataCurta(p.c.prazo)}</dd>` : ''}</dl>`;
@@ -259,6 +261,13 @@
     if (N) return N.exportar(nome, tipo, texto);
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nome; a.click();
   }
+  document.addEventListener('submit', e => {
+    e.preventDefault(); if (!e.target.matches('.form-nome')) return;
+    const i = e.target.elements.nome, r = A.digitarNome(i.value); if (!r.gravou && !r.erro) { i.focus(); return mostrar('', r.fala); }
+    i.blur(); calar(); if (ouvindo) { if (N) N.pararEscuta(); else if (web) web.abort(); parar(); }
+    if (r.gravou) ir('inicio');
+    responder(r, '');
+  });
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.tela) { filtro = { tipo: null, cat: null }; if (!A.pend && !ouvindo) { calar(); fechar(); } ir(b.dataset.tela); }
@@ -279,6 +288,7 @@
     if (b.dataset.acao === 'inicial' && !A.pend && !ouvindo) mostrar('Saldo inicial é quanto você tinha no começo do mês.', 'Para mudar, toque no microfone e diga: “meu saldo inicial é cinco mil reais”.');
     if (b.dataset.mes) { seg = null; diaSel = null; ym = I.somaMes(ym + '-01', +b.dataset.mes).slice(0, 7); desenhar(); }
     const dia = I.iso(new Date());
+    if (b.dataset.acao === 'digitar') { descartar(); fechar(); ir('ajuda'); const i = $('.form-nome input'); i.focus(); i.select(); }
     if (b.dataset.acao === 'atalho') N.fixarAtalho();
     if (b.dataset.acao === 'mudo') { mudo = !mudo; localStorage.setItem('mudo', mudo ? '1' : '0'); if (mudo) calar(); desenhar(); }
     if (b.dataset.acao === 'csv') salvar('financas-' + dia + '.csv', 'text/csv', A.csv());
