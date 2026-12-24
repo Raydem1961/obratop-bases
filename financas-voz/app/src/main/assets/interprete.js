@@ -174,7 +174,7 @@
     Salário: 'salario pagamento holerite adiantamento ferias decimo',
     Vendas: 'venda vendi vendas cliente servico obra',
     Rendimentos: 'rendimento dividendo investimento juros aluguel poupanca',
-    Reembolso: 'reembolso estorno devolucao cashback'
+    Reembolso: 'reembolso reembolsou reembolsaram estorno estornaram estornou devolucao devolveu devolveram devolvido cashback'
   };
   const procura = (n, mapa) => {
     for (const [nome] of Object.entries(mapa)) if (new RegExp('\\b' + norm(nome) + '\\b').test(n)) return nome;
@@ -202,6 +202,7 @@
     'eu me meu minha hoje gastei gasto gastos paguei pagar pago comprei compra despesa recebi receber recebimento ganhei entrou caiu vendi receita entrada lancar lance lanca registrar registra ' +
     'registre anotar anota anote adicionar adiciona adicione gravar grava grave novo nova conta fixa fixo mensal mensalmente vence vencendo vencimento tenho preciso vou parcelado parcelada parcelei parcelas dividido vezes so ai ' +
     'agendar agende agenda agendado agendada agendamento programar programe programa programado programada marcar marque marca pagamento data partir comecando seguinte proximo proxima ' +
+    'devolveu devolveram reembolsou reembolsaram transferi coloquei tambem ' +
     'mais numa num ja esse essa este esta').split(' '));
   function limpar(t) {
     let w = t.split(/\s+/).filter(Boolean);
@@ -218,12 +219,49 @@
   };
 
   const V_DESP = /\b(pagamento|gastei|gasto|paguei|pagar|comprei|compra|despesa|parcelei|perdi|devo|vence|vencimento)\b/;
-  const V_REC = /\b(recebi|receber|recebimento|ganhei|entrou|caiu|vendi|receita|entrada|me pagou|me pagaram|depositaram|salario|reembolso|rendimento|rendeu)\b/;
+  const V_REC = /\b(recebi|receber|recebimento|ganhei|entrou|caiu|vendi|receita|entrada|me pagou|me pagaram|depositaram|salario|reembols\w*|estorn\w*|cashback|devolv(?:eu|eram|ido)|rendimento|rendeu)\b/;
+
+  // Dinheiro guardado não é gasto nem receita: 'guardar' sai do saldo e vai para a poupança, 'resgatar' volta.
+  const POUP = /\b(poupanca|cofrinho|caixinha|reserva de emergencia|minha reserva|investimentos?|cdb|tesouro)\b/;
+  function poupanca(n) {
+    if (/\b(resgat\w+|tirei|tirar|saquei|retirei|peguei)\b/.test(n) && (POUP.test(n) || /^resgat/.test(n))) return 'resgatar';
+    if (/^(?:ja |agendar |agende |programar |programe )?(guardei|guardar|guarde|guarda|poupei|poupar)\b/.test(n)) return 'guardar';
+    if (POUP.test(n) && /\b(transfer\w+|deposit(?:ei|ar)|apliquei|aplicar|investi|investir|coloquei|colocar|botei|juntei|economizei|mandei|passei)\b/.test(n)) return 'guardar';
+    return null;
+  }
+
+  // "fecha dia 25 e vence dia 5" -> { fecha: 25, vence: 5 }
+  function diasCartao(texto) {
+    const n = norm(numerizar(texto)).replace(/\bprimeiro\b/g, '1'), d = re => { const m = n.match(re); return m && +m[1] >= 1 && +m[1] <= 31 ? +m[1] : null; };
+    return { fecha: d(/\bfech\D{0,40}?(\d{1,2})\b/), vence: d(/\b(?:vence|vencimento|vencer|pago|pagar)\D{0,40}?(\d{1,2})\b/), so: d(/^(?:(?:no |o |todo )?dia )?(\d{1,2})$/) };
+  }
+
+  /* Vários lançamentos na mesma frase: "gastei 45 no mercado e 30 na farmácia". Devolve as frases separadas, ou null.
+     Só separa quando cada parte tem o próprio valor e a própria descrição. */
+  const VERBO = '(?:ja |tambem |mais |depois )*(?:(gastei|paguei|comprei|recebi|ganhei|guardei|agendar|agende|programar|programe) (?:mais |uns |umas )?)?';
+  const QTIA = '(?:r\\$ )?\\d[\\d.,]*(?: (?:reais|real))?(?:\\u0002\\d{2}(?: centavos)?)?(?: (?:reais|real))?';
+  const PARTE_A = new RegExp('^' + VERBO + QTIA + ' (?:com|de|do|da|dos|das|no|na|nos|nas|em|para|pro|pra|pelo|pela) \\S.*$');
+  const PARTE_B = new RegExp('^' + VERBO + '[^\\d]*[a-z]{3}[^\\d]* ' + QTIA + '(?: (?:hoje|ontem|anteontem|amanha|dia|todo|toda|vence|no|na|em)\\b.*)?$');
+  function separar(texto, hoje) {
+    const t = numerizar(texto).replace(/(\d+(?: reais| real)?) e (\d{2})(?![\d.,]|\s+(?:reais|real)\b)/gi, '$1\u0002$2'), partes = [];
+    const ok = x => { const n = norm(x).replace(/[.!?]+$/, '').trim(); return PARTE_A.test(n) || PARTE_B.test(n); };
+    const pc = t.split(/((?:[,;]\s*)?\s(?:e|mais|depois)\s+(?:mais\s+|depois\s+)?|[,;]\s+)/i);
+    let cur = pc[0];
+    for (let i = 1; i < pc.length; i += 2) if (ok(cur) && ok(pc[i + 1])) { partes.push(cur); cur = pc[i + 1]; } else cur += pc[i] + pc[i + 1];
+    partes.push(cur);
+    if (partes.length < 2 || !partes.every(ok)) return null;
+    let verbo = '';
+    const L = partes.map(x => { x = x.trim().replace(/\u0002/g, ' e '); const m = norm(x).match(new RegExp('^' + VERBO)); if (m[1]) { verbo = m[1]; return x; } return (verbo ? verbo + ' ' : '') + x; });
+    // Uma data dita uma vez só vale para todos.
+    const ds = L.map(x => acharData(norm(x), hoje, false)), um = ds.filter(Boolean);
+    const rep = L.some(x => /\btod[oa]\b/.test(norm(x)));
+    return um.length === 1 && !rep ? L.map((x, i) => ds[i] ? x : x + ' ' + norm(L[ds.indexOf(um[0])]).slice(um[0].ini, um[0].fim)) : L;
+  }
 
   function lancamento(texto, hoje) {
     const t = numerizar(texto), n = norm(t);
     const d = n.search(V_DESP), r = n.search(V_REC);
-    const tipo = r >= 0 && (d < 0 || r < d) ? 'receita' : 'despesa';
+    const poup = poupanca(n), tipo = poup || (r >= 0 && (d < 0 || r < d) ? 'receita' : 'despesa');
     let resto = n;
     const marcas = [];
     const tira = x => { if (x) { marcas.push(x); resto = apagaTrechos(resto, [x]); } return x; };
@@ -275,6 +313,8 @@
     let futuro = !!rec || agendar || /\b(vence|vencimento|vencendo|pagar|receber|devo)\b/.test(n);
     const dt = tira(acharData(resto, hoje, futuro));
     const pg = tira(acharPagamento(resto));
+    // Valor em outra moeda nunca vira reais sozinho.
+    const moeda = tira(trecho(resto.match(/(?:\b\d[\d.,]*\s*(?:dolar(?:es)?|euros?|pesos)\b(?: americanos?)?|(?:us\$|u\$|€)\s*\d[\d.,]*)/)));
     const vl = tira(acharValor(resto));
     let data = dt ? dt.data : iso(hoje);
     if (data > iso(hoje)) futuro = true;
@@ -296,11 +336,12 @@
       categoria = nomeCategoria(t.slice(m.index, m.index + m[0].length).replace(/^\S+\s+(de )?/i, ''), tipo); tira(trecho(m));
     }
     const desc = apagaTrechos(t, marcas).split(/\u0001+/).map(limpar).filter(Boolean).join(' ');
-    const valor = vl ? (porParcela ? vl.valor * parcelas : vl.valor) : null;
+    const valor = vl && !moeda ? (porParcela ? vl.valor * parcelas : vl.valor) : null;
     return {
       tipo, valor, data, pagamento: pg ? pg.pagamento : auto === 'Débito' ? 'Débito' : null, parcelas: fixa ? 1 : parcelas, fixa, rec,
       auto: !!auto && futuro, semData: agendar && !dt && !rec,
-      pago: !futuro, descricao: maiuscula(desc), categoria: categoria || acharCategoria(n, tipo) || 'Outros', categoriaDita: !!categoria
+      ...(moeda ? { moeda: true } : {}),
+      pago: !futuro, descricao: poup ? 'Poupança' : maiuscula(desc), categoria: poup ? 'Poupança' : categoria || acharCategoria(n, tipo) || 'Outros', categoriaDita: !!categoria || !!poup
     };
   }
 
@@ -385,6 +426,10 @@
     if (/^(cancelar?|para|parar|nada|deixa|esquece)$/.test(n)) return { acao: 'nada' };
     if (/^(desfaz|desfazer|desfaca|desfaz isso|voltar atras)\b/.test(n)) return { acao: 'desfazer' };
     if (/\b(restaurar?|importar?|recuperar?)\b.*\b(backup|copia)\b/.test(n)) return { acao: 'restaurar' };
+    const interroga = /^(quanto|quanta|qual|quais|quando|que dia|o que)/.test(n);
+    if (!interroga && /\b(cartao|fatura)\b/.test(n) && /\b(fech|venc)/.test(n) && /\d/.test(n) && !/\b(reais|real|gastei|paguei|comprei|conta|apag\w*)\b|r\$/.test(n)) {
+      const x = diasCartao(texto); if (x.fecha || x.vence) return { acao: 'cartao', fecha: x.fecha, vence: x.vence };
+    }
     if (/^(apaga|apague|apagar|exclui|exclua|excluir|remove|remova|remover|deleta|delete|deletar|cancela|cancele|cancelar)\b/.test(n)) {
       const resto = t.replace(/^\S+\s*/, ''), rn = norm(resto);
       if (/^(tudo|todos os dados|todos os lancamentos)$/.test(rn)) return { acao: 'apagarTudo' };
@@ -412,8 +457,14 @@
       return { acao: 'tela', tela: { inicio: 'inicio', resumo: 'inicio', lancamentos: 'lancamentos', extrato: 'lancamentos', contas: 'contas', agenda: 'contas', calendario: 'contas', comandos: 'ajuda', ajuda: 'ajuda' }[m[1]] };
     const verboInicial = /^(gastei|paguei|comprei|recebi|ganhei)\b/.test(n);
     const pergunta = /^(quanto|quanta|qual|quais|me (diga|fala|mostra)|mostr|resumo|total|saldo$|meu saldo$|o que|tem conta)/.test(n);
+    if (/^quando\b.*\b(fatura|cartao)\b/.test(n)) return { acao: 'consulta', que: 'fatura' };
+    if (/^quero (economizar|guardar|juntar|poupar)\b/.test(n)) return { acao: 'meta' };
     if (pergunta) {
       const p = periodo(n, hoje);
+      if (/\b(posso|da (?:pra|para)|consigo)\b.*\bgast/.test(n)) return { acao: 'consulta', que: 'podeGastar' };
+      if (/\bparcelas?\b/.test(n)) return { acao: 'consulta', que: 'parcelas' };
+      if (/\bfaturas?\b/.test(n) || /\bcartao\b/.test(n) && !/\bdebito\b/.test(n)) return { acao: 'consulta', que: 'fatura' };
+      if (POUP.test(n) || /\bguardad[oa]\b/.test(n)) return { acao: 'consulta', que: 'guardado' };
       if (/\b(previst[oa]|previsao|projetad[oa]|vou ter|vai (?:sobrar|ficar))\b/.test(n) || /\bsaldo\b.*\b(fim|final) (do|de)\b/.test(n)) {
         let ate = acharData(n, hoje, true), k = n.match(new RegExp('\\b(' + MESES.join('|') + ')\\b'));
         if (ate && !/\b(mes que vem|proximo mes)\b/.test(n)) ate = ate.data;
@@ -436,6 +487,8 @@
       return { acao: 'consulta', que: 'resumo', periodo: p };
     }
     const v = acharValor(n);
+    if (v && POUP.test(n) && /\b(tenho|saldo)\b/.test(n)) return { acao: 'guardado', valor: v.valor };
+    if (!poupanca(n) && /^(?:ja )?(saquei|(?:fiz|fazer) (?:um )?saque|saque|(?:tirei|retirei|peguei)\b.*\b(?:caixa|banco|conta)\b)/.test(n)) return { acao: 'saque' };
     if (!verboInicial && /\b(limite|orcamento|meta)\b/.test(n)) {
       const c = apagaTrechos(t, [v]).split(/\u0001+/).join(' ').replace(/\b(definir|defina|colocar|criar|limite|orçamento|orcamento|meta|gastar|gastos|mês|mes|por)\b/gi, ' ');
       return { acao: 'limite', valor: v && v.valor, categoria: nomeCategoria(c, 'despesa') };
@@ -444,12 +497,19 @@
     if (!/^(marcar?|marque) (um |o )?(pagamento|recebimento)\b/.test(n) && (m = n.match(/^(?:marcar?|marque|dar? baixa (?:n[ao]|em)?|de baixa (?:n[ao]|em)?)\s*(.*?)(?:\s+como (?:pag[ao]|recebid[ao]))?$/)))
       return { acao: 'pagar', alvo: alvoDe(m[1]), lanc: null };
     const l = lancamento(texto, hoje);
-    if (/^(ja )?(paguei|recebi)\b/.test(n) && !l.rec && l.parcelas === 1) return { acao: 'pagar', alvo: { texto: norm(l.descricao), valor: null }, lanc: l };
-    const soNome = !l.valor && !l.semData && !/^(agend|program)/.test(n) && !V_DESP.test(n) && !V_REC.test(n);
+    const metade = /\bmetade\b/.test(n), parte = metade || /\b(parte|pedaco|parcial)\b/.test(n);
+    if (/^(ja )?paguei\b/.test(n) && !l.rec && (/^(ja )?paguei (?:(?:a|minha|toda a) )?(?:metade d[ao] |parte d[ao] )?(?:fatura|o cartao|meu cartao|cartao$)/.test(n) || /\d(?: reais| real)? d[ao] (?:minha |meu )?(?:fatura|cartao)\b/.test(n)) && !/\bfatura d[aeo] (?!cartao|credito|\d|r\$)/.test(n))
+      return { acao: 'pagarFatura', valor: l.valor, metade, data: l.data > iso(hoje) ? iso(hoje) : l.data };
+    if (/^(ja )?(paguei|recebi)\b/.test(n) && !l.rec && l.parcelas === 1) {
+      const alvo = { texto: norm(l.descricao).replace(/\b(metade|parte|pedaco|parcial|conta)\b/g, ' ').replace(/\s+/g, ' ').trim(), valor: null };
+      // "100 reais DA luz" é uma parte da conta; "a luz COM 100 reais" e "100 DE luz" são o valor da conta.
+      return { acao: 'pagar', alvo, lanc: l, metade, parte: parte || /^(ja )?(paguei|recebi) (?:so |apenas )?(?:r\$ )?\d[\d.,]*(?: reais| real)?(?: e \d{2}(?: centavos)?)? d[ao]s? /.test(n) };
+    }
+    const soNome = !l.valor && !l.semData && !l.moeda && !poupanca(n) && !/^(agend|program)/.test(n) && !V_DESP.test(n) && !V_REC.test(n);
     if (soNome) return { acao: 'desconhecido' };
     return { acao: 'lancar', lanc: l };
   }
 
-  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, lerNome, grafias, limpar, maiuscula, iso, deIso, somaMes, somaDia, diaNoMes, MESES };
+  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, separar, diasCartao, lerNome, grafias, limpar, maiuscula, iso, deIso, somaMes, somaDia, diaNoMes, MESES };
   if (typeof module !== 'undefined') module.exports = API; else raiz.Interprete = API;
 })(this);

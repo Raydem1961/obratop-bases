@@ -1,7 +1,7 @@
 /* Tela. Toques só navegam, abrem o microfone, descartam ou exportam; gravar exige confirmação falada. */
 (function () {
   'use strict';
-  const I = Interprete, { Assistente, brl, pct, valido, repete } = Motor, G = Graficos, $ = s => document.querySelector(s);
+  const I = Interprete, { Assistente, brl, pct, valido, repete, entra } = Motor, G = Graficos, $ = s => document.querySelector(s);
   const N = window.Android || null;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
@@ -35,11 +35,14 @@
 
   // ---------- telas ----------
   const barraMes = () => `<div class="mes"><button type="button" data-mes="-1" aria-label="Mês anterior">‹</button><strong>${nomeMes(ym)}</strong><button type="button" data-mes="1" aria-label="Próximo mês">›</button></div>`;
+  const sinal = l => entra(l) ? '+' : '−';
   const item = l => {
-    const h = I.iso(new Date()), at = !l.pago && l.data < h;
-    const det = [l.categoria !== l.descricao && l.categoria, l.parcela && 'parcela ' + l.parcela, l.pagamento, !l.pago && l.auto && 'baixa automática'].filter(Boolean).map(esc).join(' · ');
-    const sit = l.pago ? '' : `<span class="${at ? 'passou' : ''}">${at ? l.tipo === 'receita' ? 'Atrasado, era para' : 'Atrasada, venceu' : l.tipo === 'receita' ? 'A receber' : 'Vence'} ${esc(A.dataFalada(l.data))}</span>`;
-    return `<div class="item"><div>${esc(l.descricao)}<div class="suave">${[sit, det].filter(Boolean).join(' · ')}</div></div><b class="num ${l.tipo === 'receita' ? 'entrou' : ''}">${l.tipo === 'receita' ? '+' : '−'} ${brl(l.valor)}</b></div>`;
+    const h = I.iso(new Date()), at = !l.pago && !l.soCartao && l.data < h, ajuste = l.tipo === 'guardar' || l.tipo === 'resgatar';
+    const det = [l.categoria !== l.descricao && !l.fatura && l.categoria, l.fatura && l.n + (l.n > 1 ? ' compras' : ' compra'), l.parcela && 'parcela ' + l.parcela, !l.soCartao && l.pagamento, !l.pago && l.auto && 'baixa automática'].filter(Boolean).map(esc).join(' · ');
+    const quando = l.tipo === 'receita' ? (at ? 'Atrasado, era para' : 'A receber') : ajuste ? 'Para' : at ? 'Atrasada, venceu' : 'Vence';
+    const sit = l.soCartao ? `No cartão, fatura ${l.quitada ? 'paga ' + (/^\d|^primeiro/.test(A.dataFalada(l.vence)) ? 'em ' : '') : 'de '}${esc(A.dataFalada(l.vence))}` : l.pago ? '' : `<span class="${at ? 'passou' : ''}">${quando} ${esc(A.dataFalada(l.data))}</span>`;
+    const nome = ajuste ? (l.tipo === 'guardar' ? 'Guardado na poupança' : 'Resgatado da poupança') : l.fatura && l.pago ? 'Fatura do cartão paga' : l.descricao;
+    return `<div class="item ${l.soCartao ? 'no-cartao' : ''}"><div>${esc(nome)}<div class="suave">${[sit, det].filter(Boolean).join(' · ')}</div></div><b class="num ${entra(l) ? 'entrou' : ''}">${l.soCartao && !entra(l) ? '' : sinal(l) + ' '}${brl(l.valor)}</b></div>`;
   };
   // Janela de 6 meses que não anda quando a pessoa toca em um mês dela.
   function ultimos() {
@@ -49,7 +52,7 @@
   const T = {
     inicio() {
       const hm = hojeYm(), corrente = ym === hm, futuro = ym > hm, temPlano = corrente && A.painel(ym, true).plano.length > 0, C = futuro || com;
-      const p = A.painel(ym, C), lim = A.d.limites, g = Object.fromEntries(p.cat), prev = C && p.plano.length > 0 || futuro, nFinal = prev ? 'previsto' : corrente ? 'atual' : 'final';
+      const p = A.painel(ym, C), lim = A.d.limites, g = A.gastoPorCategoria(ym), prev = C && p.plano.length > 0 || futuro, nFinal = prev ? 'previsto' : corrente ? 'atual' : 'final';
       const nome = A.d.nome ? `, ${esc(A.d.nome)}` : '', al = corrente ? A.alertas() : [];
       const topo = `<h1>${A.saudacao()}${nome}, <span class="junto">seja bem-vindo!</span></h1>` + (A.d.nome ? '' : '<p class="convite">Como você se chama? Toque no microfone e diga “meu nome é”, seguido do seu nome.</p>');
       const alerta = x => `<button type="button" class="alerta ${x.grave ? 'grave' : ''}" data-ir="${esc(x.ir)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 20h18.4zM12 10v4.5M12 17.3v.2"/></svg><span><b>${x.grave ? 'Alerta' : 'Atenção'}</b>${esc(x.texto)}</span></button>`;
@@ -57,12 +60,15 @@
       const medidor = (f, n, v) => f === null ? `<div class="medida"><span>Saldo ${n} ${v < 0 ? 'negativo' : 'zerado'}: sem percentual</span></div>` : `<div class="medida"><span>${pct(f)} do saldo ${n}</span><div class="trilho claro"><i style="width:${Math.min(100, f * 100)}%"></i></div></div>`;
       const partes = (feito, vF, falta, vP) => vP ? `<small>${feito} ${brl(vF)}<br>${falta} ${brl(vP)}</small>` : '';
       const modo = temPlano ? `<div class="troca" role="group" aria-label="O que somar">${[[true, 'Com agendados'], [false, 'Só realizado']].map(([v, t]) => `<button type="button" data-com="${v ? 1 : 0}" aria-pressed="${v === com}">${t}</button>`).join('')}</div>` : '';
+      const pode = corrente ? A.podeGastar() : null, F = A.d.cartao ? A.faturas() : [], prox = F.find(f => f.total > 0), poupado = A.guardado(), temPoup = poupado !== 0 || A.d.lancamentos.some(l => l.tipo === 'guardar');
+      const extras = corrente ? [A.d.cartao && `<button type="button" class="caixa do-cartao" data-ir="contas"><span>${prox && prox.fechada ? 'Fatura fechada' : 'Fatura do cartão'}</span><b class="num">${brl(prox ? prox.total : 0)}</b><small>${prox ? 'Vence ' + esc(A.dataFalada(prox.vence)) : 'Nenhuma compra'}</small></button>`,
+        temPoup && `<button type="button" class="caixa poupanca" data-ir="lancamentos"><span>Poupança</span><b class="num">${brl(poupado)}</b><small>Fora do saldo</small></button>`].filter(Boolean) : [];
       const caixas = modo + `<div class="caixas">
-        <button type="button" class="caixa atual" data-ir="lancamentos"><span>${corrente ? 'Saldo atual' : futuro ? 'Saldo previsto no fim do mês' : 'Saldo no fim do mês'}</span><b class="saldo num">${brl(corrente ? A.saldo() : p.final)}</b>${corrente && prev ? `<span class="previsto-linha">Previsto no fim do mês <b class="num">${brl(p.final)}</b></span>` : ''}</button>
+        <button type="button" class="caixa atual" data-ir="lancamentos"><span>${corrente ? 'Saldo atual' : futuro ? 'Saldo previsto no fim do mês' : 'Saldo no fim do mês'}</span><b class="saldo num">${brl(corrente ? A.saldo() : p.final)}</b>${corrente && prev ? `<span class="previsto-linha">Previsto no fim do mês <b class="num">${brl(p.final)}</b></span>` : ''}${corrente && pode && (pode.porDia || A.saldo() > 0) ? `<span class="previsto-linha">${pode.porDia ? `Pode gastar por dia <b class="num">${brl(pode.porDia)}</b>` : 'Não sobra para gastar este mês'}</span>` : ''}</button>
         <button type="button" class="caixa inicial" data-acao="inicial"><span>Saldo inicial${futuro ? ' previsto' : ''}</span><b class="num">${brl(p.inicial)}</b></button>
         <button type="button" class="caixa receitas" data-ir="receitas"><span>Receitas</span><b class="num">${brl(p.entradas)}</b>${partes('Recebido', p.real.entradas, 'A receber', p.aReceber)}</button>
-        <button type="button" class="caixa despesas" data-ir="despesas"><span>Despesas</span><b class="num">${brl(p.saidas)}</b>${partes('Pago', p.real.saidas, 'A pagar', p.aPagar)}${p.saidas ? `<div class="medidas">${medidor(p.pInicial, 'inicial', p.inicial)}${medidor(p.pFinal, nFinal, p.final)}</div>` : ''}</button></div>`;
-      const px = corrente ? A.planejados(I.iso(I.somaDia(new Date(), 30))) : [];
+        <button type="button" class="caixa despesas" data-ir="despesas"><span>Despesas</span><b class="num">${brl(p.saidas)}</b>${partes('Pago', p.real.saidas, 'A pagar', p.aPagar)}${p.saidas ? `<div class="medidas">${medidor(p.pInicial, 'inicial', p.inicial)}${medidor(p.pFinal, nFinal, p.final)}</div>` : ''}</button>${extras.length === 1 ? extras[0].replace('class="caixa', 'class="caixa larga') : extras.join('')}</div>`;
+      const px = corrente ? A.agenda(I.iso(I.somaDia(new Date(), 30))) : [];
       const proximos = px.length ? `<section class="cartao"><h2>Próximos agendados</h2>${px.slice(0, 4).map(item).join('')}<button type="button" class="mais" data-ir="contas">Abrir agenda${px.length > 4 ? ', mais ' + (px.length - 4) + ' em 30 dias' : ''}</button></section>` : '';
 
       let comp = '';
@@ -72,7 +78,7 @@
         const leitura = `<p class="leitura"><b class="num">${esc100 ? pct(v / base) : brl(v)}</b> <span>${esc(s ? s.n : livre ? 'Livre' : 'Total de despesas')}${esc100 ? ', ' + brl(v) : ''}</span></p>`;
         const lin = ([n, x]) => {
           const f = [p.inicial > 0 && pct(x / p.inicial) + ' do inicial', p.final > 0 && pct(x / p.final) + ' do ' + nFinal].filter(Boolean).map(x => `<span class="junto">${x}</span>`);
-          return `<details><summary><i class="chave" style="background:${G.cor(n)}"></i><span class="nome">${esc(n)}<small>${f.length ? f.join(' · ') : pct(x / p.saidas) + ' das despesas'}</small></span><b class="num">${brl(x)}</b></summary>${p.ls.filter(l => l.pago).concat(p.plano).filter(l => l.tipo === 'despesa' && l.categoria === n).sort((a, b) => a.data < b.data ? 1 : -1).map(l => `<div class="sub"><span>${dataCurta(l.data).slice(0, 5)} ${esc(l.descricao)}${l.pago ? '' : ' (agendado)'}</span><span class="num">${brl(l.valor)}</span></div>`).join('')}</details>`;
+          return `<details><summary><i class="chave" style="background:${G.cor(n)}"></i><span class="nome">${esc(n)}<small>${f.length ? f.join(' · ') : pct(x / p.saidas) + ' das despesas'}</small></span><b class="num">${brl(x)}</b></summary>${p.ls.filter(l => l.pago).concat(p.plano).filter(l => l.tipo === 'despesa' && l.categoria === n).sort((a, b) => (a.compra || a.data) < (b.compra || b.data) ? 1 : -1).map(l => `<div class="sub"><span>${dataCurta(l.compra || l.data).slice(0, 5)} ${esc(l.descricao)}${l.compra ? ' (cartão)' : l.pago ? '' : ' (agendado)'}</span><span class="num">${brl(l.valor)}</span></div>`).join('')}</details>`;
         };
         comp = `<section class="cartao"><h2>Peso das despesas no saldo</h2><div class="troca" role="group" aria-label="Comparar com">${['inicial', 'atual'].map(b => `<button type="button" data-base="${b}" aria-pressed="${b === baseComp}">Saldo ${b === 'atual' ? nFinal : b}</button>`).join('')}</div>
           ${esc100 ? '' : `<p class="suave">O saldo ${baseComp === 'inicial' ? 'inicial' : nFinal} está ${base < 0 ? 'negativo' : 'zerado'}. A barra mostra só a divisão das despesas.</p>`}${leitura}${c.html}<div class="linhas">${p.cat.map(lin).join('')}</div></section>`;
@@ -80,40 +86,47 @@
       const evol = p.ls.some(l => l.pago) || p.plano.length ? `<section class="cartao"><h2>Saldo dia a dia</h2><p class="leitura" id="leitura-linha"></p>${G.linha(A.diario(ym, C), p.inicial)}<p class="suave legenda"><span><i class="tracejado"></i>Saldo inicial</span>${prev ? '<span><i class="tracejado azul"></i>Previsto</span>' : ''}</p></section>` : '';
       const ks = Object.keys(lim), limites = ks.length ? `<section class="cartao"><h2>Limites do mês</h2>${ks.map(c => { const v = g[c] || 0, M = lim[c]; return `<div class="cat"><div class="topo"><span>${esc(c)}</span><b class="num">${pct(v / M)}</b></div><div class="trilho"><i class="${v > M ? 'estouro' : v ? '' : 'nada'}" style="width:${Math.min(100, v / M * 100)}%"></i></div>${v > M ? `<span class="passou">Passou ${brl(v - M)} do limite de ${brl(M)}</span>` : `<span class="suave">Restam ${brl(M - v)} de ${brl(M)}</span>`}</div>`; }).join('')}</section>` : '';
       const seis = ultimos(), hist = seis.some(m => m.entradas || m.saidas) ? `<section class="cartao"><h2>${com ? 'Meses passados e próximos' : 'Últimos 6 meses'}</h2><p class="suave">Toque em um mês para abrir.</p>${G.meses(seis, ym)}<p class="suave legenda"><span><i class="rec"></i>Receitas</span><span><i class="des"></i>Despesas</span>${seis.some(m => m.aReceber || m.aPagar) ? '<span><i class="listra cinza"></i>Agendado</span>' : ''}</p></section>` : '';
-      return topo + alertas + barraMes() + caixas + (p.ls.length || p.plano.length ? '' : '<p class="vazio">Nada lançado neste mês. Toque no microfone e diga: “gastei trinta reais na padaria”.</p>') + proximos + evol + comp + limites + hist;
+      return topo + alertas + barraMes() + caixas + (p.ls.length || p.plano.length || Object.keys(g).length ? '' : '<p class="vazio">Nada lançado neste mês. Toque no microfone e diga: “gastei trinta reais na padaria”.</p>') + proximos + evol + comp + limites + hist;
     },
     lancamentos() {
-      const p = A.mes(ym), f = filtro, fimMes = I.iso(new Date(+ym.slice(0, 4), +ym.slice(5), 0));
-      const ls = p.ls.concat(A.planejados(fimMes).filter(l => l.virtual && l.data.slice(0, 7) === ym)).filter(l => (!f.tipo || l.tipo === f.tipo) && (!f.cat || l.categoria === f.cat)).sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : b.id - a.id), dias = {};
+      const f = filtro, fimMes = I.iso(new Date(+ym.slice(0, 4), +ym.slice(5), 0));
+      // Com filtro de categoria mostra cada compra no mês em que pesa no saldo, igual ao gráfico.
+      const base = f.cat ? A.doPeriodo(ym + '-01', fimMes).concat(A.planejados(fimMes).filter(l => l.virtual && l.data.slice(0, 7) === ym)) : A.extrato(ym);
+      const ls = base.filter(l => (!f.tipo || l.tipo === f.tipo) && (!f.cat || l.categoria === f.cat)).sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : b.id - a.id), dias = {};
       ls.forEach(l => (dias[l.data] = dias[l.data] || []).push(l));
       const chip = (t, n) => `<button type="button" data-tipo="${t || ''}" aria-pressed="${f.tipo === t && !f.cat}">${n}</button>`;
-      const pagos = ls.filter(l => l.pago), ag = ls.filter(l => !l.pago), v = (n, L, t) => { const x = A.soma(L, t); return x ? n + ' ' + brl(x) : ''; };
-      const tot = [v('Entrou', pagos, 'receita'), v('Saiu', pagos, 'despesa'), v('A receber', ag, 'receita'), v('A pagar', ag, 'despesa')].filter(Boolean).join(' · ');
+      const cc = ls.filter(l => l.soCartao), pagos = ls.filter(l => l.pago && !l.soCartao), ag = ls.filter(l => !l.pago && !l.soCartao), v = (n, L, t) => { const x = A.soma(L, t); return x ? n + ' ' + brl(x) : ''; };
+      const tot = [v('Entrou', pagos, 'receita'), v('Saiu', pagos, 'despesa'), v('A receber', ag, 'receita'), v('A pagar', ag, 'despesa'), v('Compras no cartão', cc, 'despesa'), v('Guardado', pagos, 'guardar'), v('Resgatado', pagos, 'resgatar')].filter(Boolean).map(x => `<span class="junto">${x}</span>`).join(' · ');
       return `<h1>Extrato</h1>${barraMes()}<div class="chips">${chip(null, 'Tudo')}${chip('receita', 'Receitas')}${chip('despesa', 'Despesas')}${f.cat ? `<button type="button" data-tipo="" aria-pressed="true" aria-label="Tirar filtro ${esc(f.cat)}">${esc(f.cat)} ×</button>` : ''}</div>` +
         (ls.length ? `<p class="suave">${tot}</p>` + Object.keys(dias).map(d => `<h2>${esc(I.maiuscula(A.dataFalada(d)))}</h2><div class="lista">${dias[d].map(item).join('')}</div>`).join('') : '<p class="vazio">Nada para mostrar neste mês.</p>');
     },
     contas() {
-      const h = I.iso(new Date()), em = k => I.iso(I.somaDia(new Date(), k)), L = A.planejados(em(365)), fx = A.d.fixas, d30 = L.filter(l => l.ef <= em(30));
+      const h = I.iso(new Date()), em = k => I.iso(I.somaDia(new Date(), k)), L = A.agenda(em(365)), fx = A.d.fixas, d30 = L.filter(l => l.ef <= em(30));
       const porDia = {}, fimMes = I.iso(new Date(+ym.slice(0, 4), +ym.slice(5), 0));
-      A.planejados(fimMes > h ? fimMes : h).forEach(l => (porDia[l.data] = porDia[l.data] || []).push(l));
+      A.agenda(fimMes > h ? fimMes : h).forEach(l => (porDia[l.data] = porDia[l.data] || []).push(l));
       const doDia = diaSel && diaSel.slice(0, 7) === ym ? (porDia[diaSel] || []) : null;
       const grupo = (t, ls) => ls.length ? `<h2>${t}</h2><div class="lista">${ls.map(item).join('')}</div>` : '';
       const depois = L.filter(l => l.ef > em(30));
+      const cx = A.d.cartao, F = cx ? A.faturas() : [], P = A.parcelas();
+      const fatura = f => `<details><summary><span class="nome">${f.fechada ? 'Fechada' : f.fecha > h ? 'Fecha ' + esc(A.dataFalada(f.fecha)) : ''}<small>Vence ${esc(A.dataFalada(f.vence))} · ${f.itens.length} ${f.itens.length > 1 ? 'compras' : 'compra'}</small></span><b class="num">${brl(f.total)}</b></summary>${f.itens.slice().reverse().map(l => `<div class="sub"><span>${dataCurta(l.compra).slice(0, 5)} ${esc(l.descricao)}${l.parcela ? ' ' + l.parcela : ''}</span><span class="num">${entra(l) ? '− ' : ''}${brl(l.valor)}</span></div>`).join('')}</details>`;
+      const cartao = cx ? `<section class="cartao"><h2>Cartão de crédito</h2><p class="suave">Fecha no dia ${cx.fecha} e vence no dia ${cx.vence}</p>${F.length ? `<div class="linhas faturas">${F.slice(0, 3).map(fatura).join('')}</div>` : '<p class="suave">Nenhuma compra em aberto.</p>'}${F.length > 3 ? `<p class="suave">Mais ${F.length - 3} ${F.length > 4 ? 'faturas' : 'fatura'} com parcelas, total de ${brl(F.slice(3).reduce((t, f) => t + f.total, 0))}</p>` : ''}${P.length ? `<h3>Parcelas que faltam</h3>${P.map(x => `<div class="sub"><span>${esc(x.descricao)}, ${x.n}${x.n > 1 ? ' parcelas' : ' parcela'} até ${dataCurta(x.ate).slice(3)}</span><span class="num">${brl(x.valor)}</span></div>`).join('')}` : ''}</section>` : '';
       return `<h1>Agenda</h1><div class="caixas"><div class="caixa receitas"><span>A receber em 30 dias</span><b class="num">${brl(A.soma(d30, 'receita'))}</b></div><div class="caixa a-pagar"><span>A pagar em 30 dias</span><b class="num">${brl(A.soma(d30, 'despesa'))}</b></div></div>
-        <section class="cartao">${barraMes()}${G.calendario(ym, porDia, h, diaSel)}${doDia ? `<div class="do-dia"><h3>${esc(I.maiuscula(A.dataFalada(diaSel)))}</h3>${doDia.map(item).join('') || '<p class="suave">Nada agendado neste dia.</p>'}${diaSel >= h ? `<p class="suave">Saldo previsto nesse dia: <b class="num">${brl(A.saldoEm(diaSel))}</b></p>` : ''}</div>` : '<p class="suave">Toque em um dia para ver o que está agendado.</p>'}</section>` +
+        <section class="cartao">${barraMes()}${G.calendario(ym, porDia, h, diaSel)}${doDia ? `<div class="do-dia"><h3>${esc(I.maiuscula(A.dataFalada(diaSel)))}</h3>${doDia.map(item).join('') || '<p class="suave">Nada agendado neste dia.</p>'}${diaSel >= h ? `<p class="suave">Saldo previsto nesse dia: <b class="num">${brl(A.saldoEm(diaSel))}</b></p>` : ''}</div>` : '<p class="suave">Toque em um dia para ver o que está agendado.</p>'}</section>` + cartao +
         (L.length ? '' : '<p class="vazio">Nada agendado. Toque no microfone e diga: “agendar pagamento de cem reais do dentista para dia quinze”.</p>') +
         grupo('Em atraso', L.filter(l => l.data < h)) + grupo('Próximos 7 dias', L.filter(l => l.data >= h && l.data <= em(7))) + grupo('Até 30 dias', L.filter(l => l.data > em(7) && l.data <= em(30))) +
         (depois.length ? `<details class="depois"><summary><span class="nome">Depois<small>${depois.length} nos próximos 12 meses</small></span></summary><div class="lista">${depois.slice(0, 60).map(item).join('')}</div></details>` : '') +
-        (fx.length ? `<h2>Que se repetem</h2><div class="lista">${fx.map(f => `<div class="item"><div>${esc(f.descricao)}<div class="suave">${esc(I.maiuscula(repete(f)))}${f.ate ? ', até ' + dataCurta(f.ate) : ''}${f.auto ? ' · baixa automática' : ''}</div></div><b class="num ${f.tipo === 'receita' ? 'entrou' : ''}">${f.tipo === 'receita' ? '+' : '−'} ${brl(f.valor)}</b></div>`).join('')}</div>` : '');
+        (fx.length ? `<h2>Que se repetem</h2><div class="lista">${fx.map(f => `<div class="item"><div>${esc(f.descricao)}<div class="suave">${esc(I.maiuscula(repete(f)))}${f.pagamento === 'Crédito' && cx ? ' · no cartão' : ''}${f.ate ? ', até ' + dataCurta(f.ate) : ''}${f.auto ? ' · baixa automática' : ''}</div></div><b class="num ${entra(f) ? 'entrou' : ''}">${sinal(f)} ${brl(f.valor)}</b></div>`).join('')}</div>` : '');
     },
     ajuda() {
-      const grupos = [['Lançar', ['Gastei 45 reais e 90 no mercado no Pix ontem', 'Recebi 3 mil de salário', 'Comprei uma TV de 2.400 em 10 vezes no cartão']],
-        ['Agendar', ['Agendar pagamento de 300 reais do dentista para dia 15', 'Programar recebimento de mil reais do cliente para 20 de janeiro', 'Conta de luz de 180 reais vence dia 10', 'Paguei a conta de luz', 'Adiar a luz para dia 20']],
+      const grupos = [['Lançar', ['Gastei 45 reais e 90 no mercado no Pix ontem', 'Recebi 3 mil de salário', 'Comprei uma TV de 2.400 em 10 vezes no cartão', 'Gastei 45 no mercado e 30 na farmácia', 'Estorno de 50 reais do mercado']],
+        ['Cartão de crédito', ['Meu cartão fecha dia 25 e vence dia 5', 'Gastei 80 reais no posto no crédito', 'Quanto está a fatura do cartão?', 'Paguei a fatura do cartão', 'Paguei 500 reais da fatura', 'Quantas parcelas faltam?']],
+        ['Poupança', ['Guardei 200 reais na poupança', 'Tirei 100 reais da poupança', 'Tenho 3 mil na poupança', 'Quanto tenho na poupança?']],
+        ['Agendar', ['Agendar pagamento de 300 reais do dentista para dia 15', 'Programar recebimento de mil reais do cliente para 20 de janeiro', 'Conta de luz de 180 reais vence dia 10', 'Paguei a conta de luz', 'Paguei 100 reais da conta de luz', 'Adiar a luz para dia 20']],
         ['Repetir', ['Aluguel de 1.500 todo dia 5', 'Faxina de 150 reais toda sexta-feira', 'Curso de 200 reais todo dia 10 por 6 meses', 'Internet de 120 reais todo dia 8 no débito automático', 'Mudar a conta fixa aluguel para 1.600', 'Apagar conta fixa aluguel']],
         ['Corrigir', ['Mudar o valor do último para 50 reais', 'Mudar a categoria do Uber para lazer', 'Apagar o último', 'Desfazer']],
         ['Seu nome', ['Meu nome é Maria', 'Mudar meu nome para Ana', 'Meu nome é com ípsilon', 'Meu nome é soletrando T H A Y S']],
         ['Planejar', ['Meu saldo inicial é 5 mil reais', 'Meu saldo é 2 mil reais', 'Limite de 800 reais para mercado']],
-        ['Perguntar', ['Quanto gastei este mês?', 'Quanto gastei com mercado?', 'O que tenho para pagar?', 'Qual meu saldo?', 'Qual a porcentagem de gastos?', 'Quais são os alertas?', 'Qual o saldo previsto para janeiro?', 'Quanto tenho a receber?', 'O que está agendado?']]];
+        ['Perguntar', ['Quanto posso gastar por dia?', 'Quanto gastei este mês?', 'Quanto gastei com mercado?', 'O que tenho para pagar?', 'Qual meu saldo?', 'Qual a porcentagem de gastos?', 'Quais são os alertas?', 'Qual o saldo previsto para janeiro?', 'Quanto tenho a receber?', 'O que está agendado?']]];
       return `<h1>O que você pode falar</h1><p class="suave">Depois de ouvir o resumo, diga “sim” para gravar, “não” para descartar, ou a correção, como “valor cinquenta reais”.</p>` +
         grupos.map(([t, f]) => `<h2>${t}</h2><div class="lista">${f.map(x => `<span class="frase">“${x}”</span>`).join('')}</div>`).join('') +
         `<h2>Ajustes</h2><div class="acoes"><button type="button" data-acao="mudo">Respostas em voz alta: ${mudo ? 'desligadas' : 'ligadas'}</button><button type="button" data-acao="csv">Exportar para planilha</button><button type="button" data-acao="copia">Salvar cópia de segurança</button></div><p class="suave" style="margin-top:12px">Para recuperar uma cópia, diga “restaurar backup”.</p>`;
@@ -122,7 +135,7 @@
   function desenhar(topo) {
     const m = $('#tela'), y = m.scrollTop; m.innerHTML = T[tela]();
     if (tela === 'inicio' && $('#linha')) G.ligarLinha($('#linha'), A.diario(ym, com || ym > hojeYm()), A.painel(ym, com || ym > hojeYm()).inicial, d => {
-      const x = [d.entrou && 'entrou ' + brl(d.entrou), d.saiu && 'saiu ' + brl(d.saiu), d.aEntrar && 'a receber ' + brl(d.aEntrar), d.aSair && 'a pagar ' + brl(d.aSair)].filter(Boolean);
+      const x = [d.entrou && 'entrou ' + brl(d.entrou), d.saiu && 'saiu ' + brl(d.saiu), d.aEntrar && 'a receber ' + brl(d.aEntrar), d.aSair && 'a pagar ' + brl(d.aSair), d.guardou > 0 && 'para a poupança ' + brl(d.guardou), d.guardou < 0 && 'da poupança ' + brl(-d.guardou)].filter(Boolean);
       $('#leitura-linha').innerHTML = `<b class="num">${brl(d.saldo)}</b> <span>${d.futuro ? 'previsto para o dia ' + d.dia : 'dia ' + d.dia}${x.length ? ', ' + x.join(', ') : ''}</span>`;
     });
     m.scrollTop = topo ? 0 : y;
@@ -137,18 +150,23 @@
     if (fala != null) $('#fala').textContent = fala;
     const p = A.pend, c = $('#cartao'); $('#descartar').hidden = !p;
     if (p && p.tipo === 'lancar') {
-      const l = p.l, L = [['O quê', l.descricao], ['Categoria', l.categoria], [l.pago ? 'Data' : l.rec ? 'Primeira vez' : l.tipo === 'receita' ? 'A receber em' : 'A pagar em', dataCurta(l.data)]];
+      const l = p.l, L = [['O quê', l.descricao], ['Categoria', l.categoria], [l.pago || A.ehCartao(l) && !l.rec || entra(l) && l.tipo !== 'receita' || l.tipo === 'guardar' ? 'Data' : l.rec ? 'Primeira vez' : l.tipo === 'receita' ? 'A receber em' : 'A pagar em', dataCurta(l.data)]];
+      if (l.tipo === 'guardar' || l.tipo === 'resgatar') { L[0][1] = l.tipo === 'guardar' ? 'Guardar na poupança' : 'Tirar da poupança'; L.splice(1, 1); }
       if (l.pagamento) L.push(['Pagamento', l.pagamento]);
+      if (A.ehCartao(l)) L.push([l.parcelas > 1 || l.rec ? 'Primeira fatura' : 'Fatura', dataCurta(A.faturaDe(l.data))]);
       if (l.parcelas > 1) L.push(['Parcelas', l.parcelas + ' vezes']);
       if (l.rec) L.push(['Repete', repete({ ...l.rec, dia: l.fixa, data: l.data })]);
       if (l.rec && (l.rec.vezes || l.rec.ate)) L.push(['Termina', l.rec.vezes ? 'depois de ' + l.rec.vezes + (l.rec.vezes > 1 ? ' vezes' : ' vez') : dataCurta(l.rec.ate)]);
       if (l.auto && !l.pago) L.push(['Baixa', 'automática no dia']);
-      c.innerHTML = `<p class="grande num">${l.tipo === 'receita' ? '+' : '−'} ${brl(l.valor)}</p><dl>${L.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
+      c.innerHTML = `<p class="grande num">${sinal(l)} ${brl(l.valor)}</p><dl>${L.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
       if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar, ou o que corrigir.';
     } else if (p && p.tipo === 'nome') {
       const g = I.grafias(p.nome);
       c.innerHTML = `<p class="grande">${esc(p.nome)}</p>` + (g.length ? `<p class="suave">Ou toque na escrita certa:</p><div class="grafias">${g.map(x => `<button type="button" data-grafia="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '');
       if (fala != null) $('#fala').textContent = 'Diga “sim” para gravar. Para corrigir, diga a letra, como “com ípsilon”, ou soletre.';
+    } else if (p && p.tipo === 'varios') {
+      c.innerHTML = p.ops.map(o => `<div class="item"><div>${esc(o.tipo === 'guardar' ? 'Guardar na poupança' : o.tipo === 'resgatar' ? 'Tirar da poupança' : o.descricao)}<div class="suave">${esc(o.conta ? 'Baixa de conta em aberto' : o.categoria)}</div></div><b class="num ${entra(o) ? 'entrou' : ''}">${sinal(o)} ${brl(o.valor)}</b></div>`).join('');
+      if (fala != null) $('#fala').textContent = `Diga “sim” para gravar os ${p.ops.length}, ou “não” para descartar.`;
     } else c.innerHTML = '';
   }
   const fechar = () => { $('#conversa').hidden = true; };
@@ -164,7 +182,7 @@
   }
   function calar() { falando = false; depois = false; if (N) N.calar(); else if (window.speechSynthesis) speechSynthesis.cancel(); }
   function responder(r, ouvido) {
-    if (r.gravou && r.fala.startsWith('Agendado')) A.pediuAgenda = true; // avisarNativo roda logo depois, no setTimeout da gravação
+    if (r.gravou && /^(Agendado|Cartão gravado|Gravad)/.test(r.fala) && A.planejados(I.iso(I.somaDia(new Date(), 45))).length) A.pediuAgenda = true; // avisarNativo roda logo depois, no setTimeout da gravação
     if (r.tela) { tela = r.tela; filtro = { tipo: null, cat: null }; if (tela === 'inicio') ym = hojeYm(); }
     desenhar(!!r.tela); mostrar(ouvido, r.fala); $('#conversa').classList.toggle('com-alerta', !!r.alerta); falar(r.fala, r.ouvir);
     if (r.restaurar) {

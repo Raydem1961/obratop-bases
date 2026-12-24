@@ -12,7 +12,9 @@ A abertura pede a digital ou a senha do celular, de novo após 30 segundos fora 
 
 Pagamentos e recebimentos futuros entram nos saldos e gráficos como previstos. Um lembrete diário, perto das 9h, avisa o que vence hoje e amanhã.
 
-Os dados ficam em um arquivo privado do aplicativo. O aplicativo não tem permissão de internet, mas o reconhecimento de voz do celular pode processar o áudio nos servidores do fornecedor.
+Compras no crédito entram na fatura e só saem do saldo quando ela é paga. Dinheiro guardado na poupança sai do saldo, mas não conta como despesa.
+
+Os dados ficam em um arquivo privado do aplicativo. O backup do Android pode incluir esse arquivo na conta Google da pessoa, se estiver ligado no celular. O aplicativo não tem permissão de internet, mas o reconhecimento de voz do celular pode processar o áudio nos servidores do fornecedor.
 
 Testes: `node --test testes/testes.js`
 

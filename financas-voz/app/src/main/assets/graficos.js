@@ -67,7 +67,7 @@
     const [a, m] = ym.split('-').map(Number), vazios = new Date(a, m - 1, 1).getDay(), n = new Date(a, m, 0).getDate(), c = [];
     for (let i = 0; i < vazios; i++) c.push('<span></span>');
     for (let d = 1; d <= n; d++) {
-      const x = ym + '-' + String(d).padStart(2, '0'), L = porDia[x] || [], rec = L.filter(l => l.tipo === 'receita').length, des = L.length - rec;
+      const x = ym + '-' + String(d).padStart(2, '0'), L = porDia[x] || [], rec = L.filter(l => l.tipo === 'receita' || l.tipo === 'resgatar').length, des = L.length - rec;
       c.push(`<button type="button" data-dia="${x}" class="${x === hoje ? 'hoje' : ''}" aria-pressed="${x === sel}" aria-label="Dia ${d}${des ? ', ' + des + ' a pagar' : ''}${rec ? ', ' + rec + ' a receber' : ''}">${d}<span class="pontos">${rec ? '<i class="rec"></i>' : ''}${des ? '<i class="des"></i>' : ''}</span></button>`);
     }
     return `<div class="calendario"><div class="semana" aria-hidden="true">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</div><div class="dias">${c.join('')}</div></div>`;

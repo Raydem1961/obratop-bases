@@ -46,7 +46,7 @@ t('correções antes de gravar', () => {
 });
 t('pergunta valor que faltou', () => { const s = novo(); a.match(s.f('gastei no mercado').fala, /valor/); s.f('trinta e sete e cinquenta', 'sim'); a.equal(s.a.d.lancamentos[0].valor, 3750); });
 t('parcelas somam o total', () => {
-  const s = novo(); s.f('comprei uma TV de 1000 reais em 3 vezes no cartão', 'sim'); const l = s.a.d.lancamentos;
+  const s = novo(); s.f('comprei uma TV de 1000 reais em 3 vezes no cartão', 'pular', 'sim'); const l = s.a.d.lancamentos;
   a.deepEqual(l.map(x => x.valor), [33334, 33333, 33333]); a.deepEqual(l.map(x => x.pago), [true, false, false]); a.deepEqual(l.map(x => x.data), ['2026-12-23', '2027-01-23', '2027-02-23']);
 });
 t('contas: dar baixa, fixas', () => {
@@ -187,4 +187,86 @@ t('grafia do nome: letra dita, soletrada ou escolhida', () => {
   for (const c of ['com ípsilon', 'não, com ípsilon', 'é com ípsilon', 'se escreve com y', 'é escrito com y', 'troca o i por y', 'y no lugar do i', 'não, é T A Y A N E', 'soletrando T A Y A N E']) { const s = novo(); s.f('meu nome é Taiane', c); a.equal(s.a.pend.nome, 'Tayane', c); a.equal(s.grav, 0); s.f('sim'); a.equal(s.a.d.nome, 'Tayane'); }
   const s = novo(); s.f('meu nome é Taiane'); a.match(s.f('Taiane').fala, /de novo/); a.match(s.f('com xis').fala, /Soletre/); a.equal(s.a.pend.nome, 'Taiane'); s.f('sim');
   s.f('meu nome é com ípsilon', 'sim'); a.equal(s.a.d.nome, 'Tayane'); a.ok(I.grafias('Taiane').includes('Tayane')); a.deepEqual(I.grafias('Ana'), []);
+});
+
+const cartao = () => { const s = novo(); s.f('meu saldo inicial é 3000 reais', 'sim', 'meu cartão fecha dia 28 e vence dia 5', 'sim'); return s; };
+t('cartão: fatura certa para cada dia de compra', () => {
+  const s = cartao(); a.deepEqual(s.a.d.cartao, { fecha: 28, vence: 5 });
+  a.deepEqual(['2026-12-27', '2026-12-28', '2027-01-01', '2027-01-27', '2027-02-28'].map(x => s.a.faturaDe(x)), ['2027-01-05', '2027-02-05', '2027-02-05', '2027-02-05', '2027-04-05']);
+  s.a.d.cartao = { fecha: 3, vence: 10 }; a.deepEqual(['2026-12-02', '2026-12-03'].map(x => s.a.faturaDe(x)), ['2026-12-10', '2027-01-10']); a.equal(s.a.fechaDe('2027-01-10'), '2027-01-03');
+  s.a.d.cartao = { fecha: 31, vence: 7 }; a.equal(s.a.faturaDe('2027-02-27'), '2027-03-07'); a.equal(s.a.faturaDe('2027-02-28'), '2027-04-07');
+  a.ok(valido(s.a.d)); a.ok(!valido({ ...s.a.d, cartao: { fecha: 0, vence: 5 } }));
+});
+t('cartão: compra só sai do saldo quando a fatura é paga', () => {
+  const s = cartao(); a.match(s.f('gastei 200 no mercado no crédito').fala, /fatura de 5 de janeiro/); s.f('sim', 'comprei um tênis de 300 reais em 3 vezes no cartão', 'sim');
+  a.equal(s.a.saldo(), 300000); a.equal(s.a.saldoEm('2027-01-05'), 270000); a.equal(s.a.saldoEm('2027-03-05'), 250000);
+  a.match(s.f('quanto gastei com mercado').fala, /200,00/); a.match(s.f('quanto gastei este mês').fala, /300,00 neste mês, sendo R\$ 300,00 no cartão/);
+  a.match(s.f('quanto está a fatura do cartão').fala, /aberta está em R\$ 300,00/); a.match(s.f('quantas parcelas faltam').fala, /Tênis: faltam 3 parcelas, R\$ 300,00/);
+  a.equal(s.a.agenda('2027-01-31').filter(l => l.fatura).length, 1); a.match(s.a.lembretes()['2027-01-05'], /Fatura do cartão R\$ 300,00/);
+  a.match(s.f('paguei a fatura do cartão').fala, /Pagar R\$ 300,00 da fatura/); s.f('sim'); a.equal(s.a.saldo(), 270000); a.equal(s.a.faturas().length, 2); a.equal(s.a.painel('2026-12').saidas, 30000);
+  a.match(s.f('quanto gastei este mês').fala, /300,00 neste mês/); a.ok(valido(s.a.d));
+});
+t('cartão: pagamento em parte, a mais e sem compras', () => {
+  let s = cartao(); s.f('gastei 200 no mercado no crédito', 'sim', 'gastei 100 no uber no crédito', 'sim'); a.match(s.f('paguei 250 reais da fatura').fala, /deixar R\$ 50,00/); s.f('sim');
+  a.equal(s.a.saldo(), 275000); a.equal(s.a.faturas()[0].total, 5000);
+  s = cartao(); s.f('gastei 200 no mercado no crédito', 'sim'); a.match(s.f('paguei a fatura do cartão de 230 reais').fala, /30,00 a mais/); s.f('sim'); a.equal(s.a.saldo(), 277000);
+  s = cartao(); s.f('gastei 200 no mercado no crédito', 'sim', 'estorno de 50 reais do mercado no crédito', 'sim'); a.equal(s.a.faturas()[0].total, 15000); s.f('paguei a fatura', 'sim'); a.equal(s.a.saldo(), 285000);
+  a.match(s.f('paguei a fatura').fala, /Não há compras/); a.equal(s.a.pend, null);
+  s = novo(); s.f('gastei 200 no mercado no crédito', 'pular', 'sim'); a.equal(s.a.saldo(), -20000); a.match(s.f('paguei a fatura do cartão de 200 reais').fala, /duas vezes/);
+  s = novo(); a.match(s.f('paguei a fatura da internet de 100 reais').fala, /Fatura da internet/);
+});
+t('cartão: pergunta os dias na primeira compra e continua', () => {
+  const s = novo(); a.match(s.f('gastei 200 no mercado no crédito').fala, /fecha e que dia vence/); a.match(s.f('fecha dia 25 e vence dia 5').fala, /fecha no dia 25 e vence no dia 5/); a.equal(s.grav, 0);
+  const r = s.f('sim'); a.match(r.fala, /Cartão gravado. Despesa de R\$ 200,00.*fatura de 5 de janeiro.*Confirma/); a.equal(s.a.d.lancamentos.length, 0); s.f('sim'); a.equal(s.a.d.lancamentos[0].data, '2027-01-05');
+  const s2 = novo(); s2.f('gastei 200 no mercado no crédito', 'fecha dia 25'); a.match(s2.f('dia 5').fala, /25 e vence no dia 5/); const s3 = novo(); s3.f('gastei 200 no mercado no crédito', 'vence dia 10', 'sim', 'sim'); a.deepEqual(s3.a.d.cartao, { fecha: 3, vence: 10 });
+  s3.f('muda o vencimento do cartão para dia 15', 'sim'); a.deepEqual(s3.a.d.cartao, { fecha: 3, vence: 15 }); a.equal(s3.a.d.lancamentos[0].data, '2027-01-15');
+});
+t('cartão: parcelas antigas, fixas, correções e limite', () => {
+  const s = novo(); s.f('comprei uma TV de 1000 reais em 3 vezes no cartão', 'pular', 'sim'); a.equal(s.a.saldo(), -33334); s.f('meu cartão fecha dia 28 e vence dia 5', 'sim'); a.equal(s.a.saldo(), -33334);
+  a.deepEqual(s.a.d.lancamentos.map(l => l.data), ['2026-12-23', '2027-02-05', '2027-03-05']);
+  const f = cartao(); f.f('Netflix 50 todo mês dia 12 no cartão', 'sim'); a.equal(f.a.painel('2027-02', true).aPagar, 5000); a.equal(f.a.painel('2027-04', true).aPagar, 5000); a.equal(f.a.painel('2027-01', true).aPagar, 0);
+  const dep = new Assistente(JSON.parse(JSON.stringify(f.a.d)), () => true, () => new Date(2027, 1, 1)); a.equal(dep.faturas()[0].total, 5000);
+  const c = cartao(); c.f('gastei 200 no mercado no pix', 'sim', 'mudar o pagamento do último para crédito', 'sim'); a.equal(c.a.saldo(), 300000); c.f('mudar o pagamento do último para pix', 'sim'); a.equal(c.a.saldo(), 280000); a.equal(c.a.d.lancamentos[0].data, '2026-12-23');
+  c.f('comprei uma TV de 1000 reais em 2 vezes no cartão', 'sim', 'corrigir o último para 900 reais', 'sim'); a.deepEqual(c.a.d.lancamentos.slice(1).map(l => l.valor), [45000, 45000]); a.match(c.f('apagar o último').fala, /as 2 parcelas de TV/); c.f('sim'); a.equal(c.a.d.lancamentos.length, 1);
+  c.f('limite de 100 reais para lazer', 'sim'); a.match(c.f('gastei 150 no cinema no crédito', 'sim').fala, /Lazer passou do limite em R\$ 50,00/);
+});
+t('vários lançamentos na mesma frase', () => {
+  const ok = [['gastei 45 no mercado e 30 na farmácia', ['Mercado 4500', 'Farmácia 3000']], ['gastei quarenta e cinco no mercado e trinta e dois e cinquenta na farmácia', ['Mercado 4500', 'Farmácia 3250']],
+    ['gastei cinquenta reais no mercado e recebi cem do João', ['Mercado 5000', 'João 10000']], ['uber 25 reais, almoço 38 e padaria 12', ['Uber 2500', 'Almoço 3800', 'Padaria 1200']], ['recebi 3000 de salário e 500 de bônus', ['Salário 300000', 'Bônus 50000']],
+    ['gastei 10 no café, 20 no lanche e mais 5 com água', ['Café 1000', 'Lanche 2000', 'Água 500']], ['aluguel de 1500 todo dia 5 e condomínio de 400 todo dia 10', ['Aluguel 150000', 'Condomínio 40000']]];
+  for (const [f, e] of ok) { const s = novo(); a.match(s.f(f).fala, new RegExp('^' + e.length + ' lançamentos'), f); a.equal(s.grav, 0); s.f('sim'); a.deepEqual(s.a.d.lancamentos.map(l => l.descricao + ' ' + l.valor), e, f); }
+  for (const f of ['gastei 32 e 50 na padaria', 'gastei 45 reais e 90 no mercado', 'comprei 2 pães e 3 leites por 20 reais', 'gastei 60 com pizza e refrigerante', 'gastei 100 no mercado e padaria', 'gastei 60 em 2 pizzas e 1 refrigerante', 'gastei 1.234,50 no conserto', 'comprei uma TV de 2400 em 10 vezes no cartão', 'agendar 100 reais de luz para 5 de janeiro', 'gastei 45 reais no mercado e 90 centavos']) a.equal(I.separar(f, HOJE), null, f);
+  const s = novo(); s.f('ontem gastei 45 no mercado e 30 na farmácia', 'sim'); a.deepEqual(s.a.d.lancamentos.map(l => l.data), ['2026-12-22', '2026-12-22']); s.f('gastei 1 no café e 2 no pão', 'não'); a.equal(s.a.d.lancamentos.length, 2);
+  s.f('conta de luz de 180 vence dia 28', 'sim'); s.f('paguei 180 de luz e 90 de água', 'sim'); a.equal(s.a.abertas().length, 0); a.equal(s.a.d.lancamentos.length, 4); s.f('desfazer', 'sim'); a.equal(s.a.abertas().length, 1);
+});
+t('pagar só uma parte da conta', () => {
+  const s = novo(); s.f('conta de luz de 180 reais vence dia 28', 'sim'); a.match(s.f('paguei 100 reais da conta de luz').fala, /deixar R\$ 80,00 em aberto/); s.f('sim'); a.equal(s.a.saldo(), -10000); a.equal(s.a.abertas()[0].valor, 8000);
+  a.match(s.f('paguei metade da conta de luz').fala, /Pagar R\$ 40,00/); a.match(s.f('foi tudo').fala, /Marcar Luz, de R\$ 80,00/); s.f('não');
+  a.match(s.f('paguei a luz com 70 reais').fala, /Marcar Luz, de R\$ 70,00/); s.f('sim'); a.equal(s.a.abertas().length, 0); a.equal(s.a.saldo(), -17000);
+});
+t('poupança não é gasto', () => {
+  const s = novo(); s.f('meu saldo inicial é 1000', 'sim');
+  for (const f of ['guardei 200 reais na poupança', 'transferi 100 reais para a poupança']) s.f(f, 'sim');
+  a.equal(s.a.saldo(), 70000); a.equal(s.a.guardado(), 30000); const p = s.a.painel('2026-12'); a.deepEqual([p.saidas, p.final], [0, 70000]); a.equal(s.a.diario('2026-12')[22].saldo, 70000);
+  a.match(s.f('quanto gastei este mês').fala, /R\$ 0,00/); s.f('tirei 50 da poupança', 'sim'); a.equal(s.a.saldo(), 75000); a.match(s.f('quanto tenho na poupança').fala, /250,00/);
+  s.f('tenho 3000 na poupança', 'sim'); a.equal(s.a.guardado(), 300000); a.equal(s.a.saldo(), 75000);
+  s.f('guardar 100 reais na poupança todo dia 5', 'sim'); a.equal(s.a.saldoEm('2027-01-31'), 65000); a.equal(s.a.painel('2027-01', true).final, 65000); a.equal(s.a.painel('2027-01', true).saidas, 0); a.equal(s.a.diario('2027-01', true)[30].saldo, 65000); a.ok(valido(s.a.d));
+});
+t('devolução, outra moeda, saque e meta', () => {
+  const s = novo(); s.f('estorno de 50 reais do mercado', 'sim'); s.f('Pedro me devolveu 100 reais', 'sim'); a.equal(s.a.saldo(), 15000); a.deepEqual(s.a.d.lancamentos.map(l => l.descricao), ['Estorno mercado', 'Pedro']);
+  a.match(s.f('gastei 15 dólares no jogo').fala, /em reais/); a.match(s.f('15 dólares').fala, /Não entendi/); s.f('80 reais', 'sim'); a.equal(s.a.saldo(), 7000);
+  const g = s.grav; a.match(s.f('saquei 100 reais no caixa eletrônico').fala, /não muda seu saldo/); a.match(s.f('quero economizar 1000 reais por mês').fala, /metas/); a.equal(s.a.pend, null); a.equal(s.grav, g);
+});
+t('o último é o último falado', () => {
+  const s = novo(); s.f('aluguel de 1500 todo dia 5', 'sim', 'gastei 45 no mercado', 'sim'); const dep = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => true, () => new Date(2027, 1, 1));
+  a.match(dep.ouvir('corrigir o último para 50 reais').fala, /Em Mercado/);
+  const v = JSON.parse(JSON.stringify(s.a.d)); v.lancamentos.forEach(l => { delete l.g; }); a.match(new Assistente(v, () => true, () => new Date(2027, 1, 1)).ouvir('apagar o último').fala, /Mercado/);
+});
+t('quanto posso gastar por dia', () => {
+  const s = novo(); s.f('meu saldo é 900 reais', 'sim'); a.equal(s.a.podeGastar().porDia, 10000); // 9 dias, de 23 a 31
+  s.f('conta de luz de 450 reais vence dia 28', 'sim'); a.equal(s.a.podeGastar().porDia, 5000);
+  s.f('agendar recebimento de 5000 reais do cliente para dia 31', 'sim'); a.equal(s.a.podeGastar().porDia, 5625); // até o dia 30: 450 / 8
+  s.f('aluguel de 1500 todo dia 5', 'sim'); a.match(s.f('quanto posso gastar por dia').fala, /56,25 por dia até 31 de dezembro.*Já separei R\$ 1\.500,00 para as contas até 10 de janeiro/);
+  const z = novo(); z.f('meu saldo é 900 reais', 'sim', 'aluguel de 450 todo dia 5', 'sim'); a.equal(z.a.podeGastar().porDia, 5000); z.f('recebo', 'recebimento de 450 todo dia 4', 'sim'); a.equal(z.a.podeGastar().porDia, 10000);
+  s.f('agendar pagamento de 2000 do carro para dia 24', 'sim'); a.match(s.f('quanto ainda posso gastar').fala, /não sobra/);
 });

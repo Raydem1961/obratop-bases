@@ -5,6 +5,7 @@
   --alerta: #a63a2b; --alerta-fundo: #fde8e3; --aviso: #7a5710; --aviso-fundo: #fdf2d6; --estouro: #e58a7d;
   --cx-atual: #dcd6fb; --cx-atual-t: #2c2270; --cx-inicial: #d0e4fb; --cx-inicial-t: #123d6e;
   --cx-rec: #cdeee0; --cx-rec-t: #0b4a3a; --cx-des: #fcdccb; --cx-des-t: #6b2a10; --medida: #cf7650;
+  --cx-cartao: #f8d6e4; --cx-cartao-t: #651a3f; --cx-poup: #fbecbf; --cx-poup-t: #533f05;
   --traco: #5b86d6; --rec: #5cc9ae; --des: #f5a27a;
   --c0: #bcbecd; --c1: #6fa8ea; --c2: #f5a27a; --c3: #5cc9ae; --c4: #f0c55e; --c5: #eb9cc0; --c6: #7cbf78; --c7: #a897ea;
 }
@@ -13,7 +14,7 @@
     --fundo: #14151f; --papel: #1e202d; --tinta: #edecf6; --suave: #adafc4; --linha: #2e3141; --trilho: #313447; --ativo: #3f4259;
     --destaque: #c3b9f7; --entrou: #8fdcc5;
     --alerta: #ffb0a3; --alerta-fundo: #3c2527; --aviso: #f3d083; --aviso-fundo: #383023;
-    --cx-atual: #c8c0f4; --cx-inicial: #b5d1f3; --cx-rec: #aedfcd; --cx-des: #f4c6b0;
+    --cx-atual: #c8c0f4; --cx-inicial: #b5d1f3; --cx-rec: #aedfcd; --cx-des: #f4c6b0; --cx-cartao: #eebfd2; --cx-poup: #eedd9f;
     --traco: #8fb4f5; --c0: #8a8ea6;
   }
 }
@@ -109,6 +110,12 @@ i.rec { background: var(--rec); } i.des { background: var(--des); }
 
 .caixa > .previsto-linha { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgb(44 34 112 / .2); }
 .previsto-linha b { font-size: 20px; }
+.do-cartao { background: var(--cx-cartao); color: var(--cx-cartao-t); } .poupanca { background: var(--cx-poup); color: var(--cx-poup-t); }
+.larga { grid-column: 1 / -1; }
+.previsto-linha + .previsto-linha { margin-top: 6px; padding-top: 0; border-top: 0; }
+.no-cartao b { color: var(--suave); }
+.cartao h3 { margin: 14px 0 6px; } .faturas { margin: 6px 0; }
+#cartao { max-height: 45vh; overflow-y: auto; }
 .a-pagar { background: var(--cx-des); color: var(--cx-des-t); }
 .mes + .troca, .caixas + .cartao { margin-top: 12px; }
 main > .troca { background: var(--trilho); margin-bottom: 10px; }
