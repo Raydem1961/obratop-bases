@@ -10,6 +10,8 @@ Controle financeiro pessoal em que toda gravação é feita por voz: a pessoa fa
 
 A abertura pede a digital ou a senha do celular, de novo após 30 segundos fora do aplicativo. Se o celular não tiver bloqueio de tela, o aplicativo abre com um aviso.
 
+Pagamentos e recebimentos futuros entram nos saldos e gráficos como previstos. Um lembrete diário, perto das 9h, avisa o que vence hoje e amanhã.
+
 Os dados ficam em um arquivo privado do aplicativo. O aplicativo não tem permissão de internet, mas o reconhecimento de voz do celular pode processar o áudio nos servidores do fornecedor.
 
 Testes: `node --test testes/testes.js`

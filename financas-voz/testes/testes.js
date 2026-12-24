@@ -92,26 +92,92 @@ t('dados da versão 1.0, sem nome, continuam valendo', () => {
 t('saldo inicial, percentuais e alertas', () => {
   const s = novo(); s.f('meu saldo inicial é 1000 reais', 'sim'); a.equal(s.a.inicial('2026-12'), 100000);
   let r = s.f('gastei 500 no mercado', 'sim'); a.ok(!r.alerta); a.equal(s.a.alertas().length, 0);
-  let p = s.a.painel('2026-12'); a.equal(p.pInicial, 0.5); a.equal(p.pAtual, 1); a.equal(p.atual, s.a.saldo());
+  let p = s.a.painel('2026-12'); a.equal(p.pInicial, 0.5); a.equal(p.pFinal, 1); a.equal(p.final, s.a.saldo());
   a.match(s.f('qual o percentual de gastos').fala, /50% do saldo inicial e 100% do saldo atual/);
   r = s.f('gastei 300 no aluguel', 'sim'); a.match(r.fala, /80% do saldo inicial/);
-  r = s.f('gastei 200 no uber', 'sim'); a.ok(!r.alerta, 'gastar exatamente o saldo inicial não é passar'); a.equal(s.a.painel('2026-12').pAtual, null);
+  r = s.f('gastei 200 no uber', 'sim'); a.ok(!r.alerta, 'gastar exatamente o saldo inicial não é passar'); a.equal(s.a.painel('2026-12').pFinal, null);
   s.f('recebi 900 de salário', 'sim'); r = s.f('gastei 50 no cinema', 'sim'); a.match(r.fala, /passaram do saldo inicial em R\$ 50,00/);
   r = s.f('gastei 10 no cinema', 'sim'); a.ok(!r.alerta, 'não repete o mesmo alerta');
   a.match(s.f('quais são os alertas').fala, /passaram do saldo inicial em R\$ 60,00/);
   s.f('meu saldo inicial é 5 mil', 'sim'); a.equal(s.a.inicial('2026-12'), 500000); a.equal(s.a.saldo(), 500000 + 90000 - 106000); a.equal(s.a.alertas().length, 0);
 });
-t('saldo inicial zerado não gera percentual', () => { const s = novo(); s.f('gastei 50 no mercado', 'sim'); const p = s.a.painel('2026-12'); a.equal(p.pInicial, null); a.equal(p.pAtual, null); a.match(s.a.alertas()[0].texto, /negativo/); a.match(s.f('qual a porcentagem de gastos').fala, /Não dá/); });
+t('saldo inicial zerado não gera percentual', () => { const s = novo(); s.f('gastei 50 no mercado', 'sim'); const p = s.a.painel('2026-12'); a.equal(p.pInicial, null); a.equal(p.pFinal, null); a.match(s.a.alertas()[0].texto, /negativo/); a.match(s.f('qual a porcentagem de gastos').fala, /Não dá/); });
 t('saldo passa de um mês para o outro', () => {
   const s = novo(); s.f('gastei 100 no mercado em 10 de novembro', 'sim'); s.f('meu saldo é 900 reais', 'sim'); s.f('gastei 50 no uber', 'sim');
-  a.equal(s.a.inicial('2026-11'), 100000); a.equal(s.a.painel('2026-11').atual, 90000); a.equal(s.a.inicial('2026-12'), 90000);
+  a.equal(s.a.inicial('2026-11'), 100000); a.equal(s.a.painel('2026-11').final, 90000); a.equal(s.a.inicial('2026-12'), 90000);
   const d = s.a.diario('2026-12'); a.equal(d.length, 23); a.equal(d[21].saldo, 90000); a.equal(d[22].saldo, 85000); a.equal(s.a.diario('2026-11').length, 30);
 });
 t('contas atrasadas, vencendo e previsão', () => {
   const s = novo(); s.f('meu saldo inicial é 100 reais', 'sim'); a.equal(s.a.previsao(), null); s.f('conta de luz de 180 reais vence dia 25', 'sim');
-  a.equal(s.a.previsao(), -8000); a.deepEqual(s.a.alertas().map(x => x.chave), ['vence', 'previsao']);
+  a.equal(s.a.previsao(), -8000); a.deepEqual(s.a.alertas().map(x => x.chave), ['inicialPrev', 'vence', 'previsao']);
   const dep = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => true, () => new Date(2026, 11, 28)); a.equal(dep.alertas()[0].chave, 'atrasada');
 });
 t('boas-vindas', () => {
   for (const [h, e] of [[4, 'Boa noite'], [5, 'Bom dia'], [12, 'Boa tarde'], [18, 'Boa noite']]) { const x = new Assistente(null, () => true, () => new Date(2026, 11, 23, h)); x.d.nome = 'Ana'; a.equal(x.boasVindas(), e + ', Ana, seja bem-vindo!'); }
+});
+const lanc = f => { const r = I.interpretar(f, HOJE); a.ok(r.lanc, f + ' => ' + r.acao); return r.lanc; };
+t('agendamentos falados', () => {
+  const c = [
+    ['agendar pagamento de 300 reais do dentista para dia 15', { tipo: 'despesa', valor: 30000, data: '2027-01-15', pago: false, descricao: 'Dentista', categoria: 'Saúde' }],
+    ['programar recebimento de 1000 reais do cliente João para 20 de janeiro', { tipo: 'receita', valor: 100000, data: '2027-01-20', pago: false, descricao: 'Cliente João' }],
+    ['agende um Pix de 200 reais para a Maria na sexta-feira', { valor: 20000, data: '2026-12-25', pagamento: 'Pix', pago: false, descricao: 'Maria' }],
+    ['agendar hoje 50 reais de gás', { data: '2026-12-23', pago: false }],
+    ['vou receber 500 reais de aluguel amanhã', { tipo: 'receita', data: '2026-12-24', pago: false }],
+    ['agendar pagamento de 80 reais da farmácia', { semData: true, valor: 8000 }],
+    ['marcar pagamento de 90 reais da escola para dia 28', { data: '2026-12-28', pago: false, descricao: 'Escola' }],
+    ['faxina de 150 reais toda sexta-feira', { data: '2026-12-25', rec: { u: 'd', n: 7 }, descricao: 'Faxina', pago: false }],
+    ['pagar 100 reais de terapia a cada 15 dias', { rec: { u: 'd', n: 15 }, data: '2026-12-23', descricao: 'Terapia' }],
+    ['seguro do carro de 1200 reais todo ano em 10 de março', { rec: { u: 'm', n: 12 }, data: '2027-03-10', valor: 120000 }],
+    ['curso de 200 reais todo dia 10 por 6 meses', { rec: { u: 'm', n: 1, vezes: 6 }, fixa: 10, data: '2027-01-10', descricao: 'Curso' }],
+    ['aluguel de 1500 todo dia 5 a partir de março', { fixa: 5, data: '2027-03-05' }],
+    ['academia de 90 reais todo mês até junho', { rec: { u: 'm', n: 1, ate: '2027-06-30' }, fixa: 23, data: '2026-12-23' }],
+    ['internet de 120 reais todo dia 8 no débito automático', { auto: true, pagamento: 'Débito', fixa: 8, descricao: 'Internet' }],
+    ['iptu de 400 reais a cada 2 meses a partir do dia 10', { rec: { u: 'm', n: 2 }, data: '2027-01-10', fixa: 10 }],
+    ['gastei 100 reais no mercado', { rec: null, auto: false, semData: false, pago: true }],
+    ['gastei 60 reais com débito no posto', { pagamento: 'Débito', auto: false, pago: true }]
+  ];
+  for (const [f, e] of c) { const l = lanc(f); for (const k in e) a.deepEqual(l[k], e[k], f + ' / ' + k); }
+});
+t('pergunta o dia quando falta', () => {
+  const s = novo(); a.match(s.f('agendar pagamento de 80 reais da farmácia').fala, /Para que dia/); a.match(s.f('blá').fala, /Não entendi o dia/);
+  a.match(s.f('dia 30').fala, /a pagar 30 de dezembro. Confirma/); a.equal(s.grav, 0); a.equal(s.f('sim').fala.slice(0, 9), 'Agendado.'); a.equal(s.a.d.lancamentos[0].pago, false);
+});
+t('agendados entram nos saldos sem mexer no saldo atual', () => {
+  const s = novo(); s.f('meu saldo inicial é 1000 reais', 'sim'); s.f('agendar pagamento de 300 reais do dentista para dia 28', 'sim'); s.f('programar recebimento de 500 reais do cliente para dia 10 de janeiro', 'sim');
+  a.equal(s.a.saldo(), 100000); const d = s.a.painel('2026-12', true), j = s.a.painel('2027-01', true);
+  a.deepEqual([d.inicial, d.aPagar, d.final], [100000, 30000, 70000]); a.deepEqual([j.inicial, j.aReceber, j.final], [70000, 50000, 120000]); a.equal(s.a.painel('2026-12').final, 100000);
+  a.equal(s.a.saldoEm('2026-12-27'), 100000); a.equal(s.a.saldoEm('2026-12-28'), 70000);
+  const x = s.a.diario('2026-12', true); a.equal(x.length, 31); a.equal(x[22].saldo, 100000); a.equal(x[27].saldo, 70000); a.equal(x[30].saldo, d.final); a.equal(s.a.diario('2027-01', true)[30].saldo, j.final);
+  a.match(s.f('qual o saldo previsto para janeiro').fala, /31 de janeiro de 2027 será de R\$ 1\.200,00/); a.match(s.f('qual vai ser meu saldo no fim do mês').fala, /700,00/); a.match(s.f('quanto tenho a receber').fala, /500,00 a receber/); a.match(s.f('o que está agendado').fala, /300,00/);
+  s.f('paguei o dentista', 'sim'); a.equal(s.a.saldo(), 70000); a.equal(s.a.painel('2026-12', true).final, 70000);
+});
+t('repetições chegam a qualquer mês e respeitam o fim', () => {
+  const s = novo(); s.f('curso de 200 reais todo dia 10 por 6 meses', 'sim'); s.f('faxina de 100 reais toda sexta-feira', 'sim');
+  const p = ym => s.a.painel(ym, true).plano; const cur = ym => p(ym).filter(l => l.descricao === 'Curso').length;
+  a.deepEqual(['2026-12', '2027-01', '2027-06', '2027-07'].map(cur), [0, 1, 1, 0]); a.equal(p('2027-03').filter(l => l.descricao === 'Faxina').length, 4);
+  a.equal(s.a.saldoEm('2027-12-31') , -(6 * 20000 + 10000 * 54));
+  const d2 = JSON.parse(JSON.stringify(s.a.d)); a.ok(valido(d2)); const dep = new Assistente(d2, () => true, () => new Date(2027, 6, 1)); a.equal(dep.d.fixas.length, 1); a.equal(dep.abertas().filter(l => l.descricao === 'Curso').length, 6);
+  a.equal(dep.saldoEm('2027-12-31'), -(6 * 20000 + 10000 * 54));
+});
+t('dia 31 não se perde nos meses curtos', () => { const s = novo(); s.f('aluguel de 100 todo dia 31', 'sim'); a.deepEqual(['2027-02', '2027-03', '2027-04'].map(m => s.a.painel(m, true).plano[0].data), ['2027-02-28', '2027-03-31', '2027-04-30']); });
+t('atrasada pesa no mês corrente, uma vez só', () => {
+  const s = novo(); s.f('conta de luz de 100 reais vence dia 28', 'sim'); const dep = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => true, () => new Date(2027, 0, 10));
+  a.equal(dep.painel('2027-01', true).aPagar, 10000); a.equal(dep.painel('2026-12', true).aPagar, 0); a.equal(dep.painel('2027-02', true).inicial, -10000);
+});
+t('baixa automática no dia', () => {
+  const s = novo(); s.f('internet de 120 reais todo dia 28 no débito automático', 'sim'); a.equal(s.a.saldo(), 0);
+  let g = 0; const dep = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => { g++; return true; }, () => new Date(2026, 11, 28)); a.equal(dep.saldo(), -12000); a.equal(g, 1); a.ok(dep.alertas().some(x => x.chave === 'baixas'));
+  const falha = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => false, () => new Date(2026, 11, 28)); a.equal(falha.saldo(), 0);
+});
+t('adiar e mudar valor da conta fixa', () => {
+  const s = novo(); s.f('conta de luz de 100 reais vence dia 28', 'sim'); s.f('adiar a luz para dia 5', 'sim'); a.equal(s.a.d.lancamentos[0].data, '2027-01-05');
+  s.f('aluguel de 1500 todo dia 5', 'sim'); s.f('mudar o valor da conta fixa aluguel para 1600', 'sim'); a.equal(s.a.d.fixas[0].valor, 160000); a.equal(s.a.painel('2027-01', true).aPagar, 170000); a.equal(s.a.painel('2027-05', true).aPagar, 160000);
+});
+t('conta fixa gravada na versão 1.1 continua funcionando', () => {
+  const v = { versao: 1, seq: 9, base: 0, limites: {}, nome: '', lancamentos: [], fixas: [{ id: 1, tipo: 'despesa', descricao: 'Aluguel', categoria: 'Moradia', pagamento: null, valor: 1000, dia: 5, proximo: '2027-02' }] };
+  a.ok(valido(v)); const s = novo(v); a.equal(s.a.d.fixas[0].proximo, '2027-02-05'); a.equal(s.a.painel('2027-03', true).aPagar, 1000); a.ok(valido(s.a.d));
+});
+t('alerta do dia em que o saldo fica negativo e lembretes', () => {
+  const s = novo(); s.f('meu saldo é 100 reais', 'sim'); const r = s.f('agendar pagamento de 300 reais do dentista para dia 28', 'sim'); a.match(r.fala, /negativo em 28 de dezembro: -R\$ 200,00/);
+  const l = s.a.lembretes(); a.match(l['2026-12-27'], /^Amanhã: Dentista R\$ 300,00/); a.match(l['2026-12-28'], /^Hoje: Dentista/); a.equal(Object.keys(l).length, 2);
 });

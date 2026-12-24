@@ -62,6 +62,7 @@ button:active { opacity: .82; }
 .trilho { height: 8px; border-radius: 4px; background: var(--trilho); margin: 6px 0 4px; overflow: hidden; }
 .trilho i { display: block; height: 100%; background: var(--traco); border-radius: 0 4px 4px 0; min-width: 2px; }
 .trilho i.estouro { background: var(--estouro); }
+.trilho i.nada { min-width: 0; }
 .trilho.claro { background: rgb(107 42 16 / .16); } .trilho.claro i { background: var(--medida); }
 
 .cartao { background: var(--papel); border-radius: 20px; padding: 18px 16px; margin-top: 14px; }
@@ -103,6 +104,27 @@ i.rec { background: var(--rec); } i.des { background: var(--des); }
 .meses button[aria-current] { background: var(--fundo); color: var(--tinta); font-weight: 700; }
 .colunas { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 110px; margin-bottom: 6px; }
 .colunas i { width: 16px; border-radius: 4px 4px 0 0; }
+
+.caixa > .previsto-linha { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgb(44 34 112 / .2); }
+.previsto-linha b { font-size: 20px; }
+.a-pagar { background: var(--cx-des); color: var(--cx-des-t); }
+.mes + .troca, .caixas + .cartao { margin-top: 12px; }
+main > .troca { background: var(--trilho); margin-bottom: 10px; }
+#linha .previsto { stroke-dasharray: 5 4; } #linha .fraca { opacity: .05; }
+.legenda { flex-wrap: wrap; } .legenda .azul { border-color: var(--traco); }
+.colunas .col { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; width: 16px; height: 100%; border-radius: 0; }
+.col > i { width: 100%; border-radius: 0; min-height: 3px; } .col > i:first-child { border-radius: 4px 4px 0 0; }
+.listra { background-image: repeating-linear-gradient(45deg, transparent 0 3px, var(--papel) 3px 5px); } .cinza { background-color: var(--suave); }
+.calendario { margin: 4px 0 10px; }
+.semana, .dias { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.semana { color: var(--suave); font-size: 14px; }
+.dias button { padding: 0; min-height: 46px; text-align: center; border-radius: 14px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.dias .hoje { font-weight: 700; color: var(--destaque); box-shadow: inset 0 0 0 1.5px var(--destaque); }
+.dias button[aria-pressed=true] { background: var(--voz); color: var(--voz-tinta); font-weight: 700; }
+.pontos { display: flex; justify-content: center; gap: 3px; height: 7px; margin-top: 2px; } .pontos i { width: 7px; height: 7px; border-radius: 50%; } .pontos .des { border-radius: 2px; }
+[aria-pressed=true] .pontos i { background: var(--voz-tinta); }
+.do-dia { border-top: 1px solid var(--linha); padding-top: 10px; } h3 { font-size: 16px; margin: 0; }
+.depois { margin-top: 20px; border: 0; } .depois summary { padding: 11px 16px 11px 4px; }
 
 .cat { padding: 8px 0; } .cat .topo, .item { display: flex; justify-content: space-between; gap: 12px; }
 .lista { background: var(--papel); border-radius: 18px; padding: 2px 16px; }

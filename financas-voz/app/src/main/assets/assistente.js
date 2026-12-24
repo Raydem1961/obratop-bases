@@ -13,8 +13,21 @@
     return !!d && d.versao === 1 && (d.nome === undefined || typeof d.nome === 'string') && Number.isInteger(d.seq) && Number.isInteger(d.base) && Array.isArray(d.lancamentos) && Array.isArray(d.fixas) &&
       !!d.limites && typeof d.limites === 'object' && Object.values(d.limites).every(Number.isInteger) &&
       d.lancamentos.every(l => l && cat(l) && data(l.data) && typeof l.pago === 'boolean' && Number.isInteger(l.id)) &&
-      d.fixas.every(f => f && cat(f) && Number.isInteger(f.dia) && /^\d{4}-\d\d$/.test(f.proximo));
+      d.fixas.every(f => f && cat(f) && Number.isInteger(f.dia) && /^\d{4}-\d\d(-\d\d)?$/.test(f.proximo) &&
+        (f.u === undefined || f.u === 'd' || f.u === 'm') && (f.n === undefined || Number.isInteger(f.n) && f.n > 0) && (!f.ate || data(f.ate)));
   }
+
+  const sinal = l => l.tipo === 'receita' ? l.valor : -l.valor;
+  const seguinte = (f, data) => f.u === 'd' ? iso(I.somaDia(I.deIso(data), f.n || 1)) : I.somaMes(data, f.n || 1, f.dia);
+  const DIAS = ['todo domingo', 'toda segunda-feira', 'toda terça-feira', 'toda quarta-feira', 'toda quinta-feira', 'toda sexta-feira', 'todo sábado'];
+  // f: { u, n, dia, proximo|data }
+  const repete = f => {
+    const n = f.n || 1, d = f.proximo || f.data;
+    if (f.u === 'd') return n === 1 ? 'todos os dias' : n === 7 ? DIAS[I.deIso(d).getDay()] : n % 7 === 0 ? 'a cada ' + n / 7 + ' semanas' : 'a cada ' + n + ' dias';
+    if (n === 1) return 'todo dia ' + f.dia;
+    if (n === 12) return 'todo ano, em ' + f.dia + ' de ' + I.MESES[I.deIso(d).getMonth()].replace('marco', 'março');
+    return 'a cada ' + n + ' meses, no dia ' + f.dia;
+  };
 
   class Assistente {
     /* gravar(dados) deve devolver true somente se os dados ficaram salvos no aparelho. */
@@ -25,21 +38,36 @@
     }
     get hoje() { const a = this.agora(); return new Date(a.getFullYear(), a.getMonth(), a.getDate()); }
 
-    // Cria as contas fixas do mês atual e do próximo.
+    // Ao abrir: cria as próximas ocorrências das contas que se repetem e dá baixa nas automáticas que chegaram ao dia.
     gerarFixas() {
-      const h = this.hoje, lim = iso(new Date(h.getFullYear(), h.getMonth() + 1, 1)).slice(0, 7);
-      if (!this.d.fixas.some(f => f.proximo <= lim)) return;
-      const antes = JSON.stringify(this.d);
-      this._fixas(lim);
-      if (!this.gravar(this.d)) this.d = JSON.parse(antes);
+      const antes = JSON.stringify(this.d), h = iso(this.hoje);
+      this._fixas();
+      const autos = this.d.lancamentos.filter(l => l.auto && !l.pago && l.data <= h);
+      autos.forEach(l => { l.pago = true; });
+      if (JSON.stringify(this.d) === antes) return;
+      if (!this.gravar(this.d)) { this.d = JSON.parse(antes); return; }
+      if (autos.length) this.baixas = autos.map(l => l.id);
     }
-    _fixas(lim) {
-      for (const f of this.d.fixas) while (f.proximo <= lim) {
-        const [a, m] = f.proximo.split('-').map(Number);
-        this.d.lancamentos.push({ id: this.d.seq++, tipo: f.tipo, valor: f.valor, data: iso(I.diaNoMes(a, m - 1, f.dia)), descricao: f.descricao, categoria: f.categoria, pagamento: f.pagamento, pago: false, fixa: f.id });
-        f.proximo = iso(new Date(a, m, 1)).slice(0, 7);
+    _fixas() {
+      const h = this.hoje, lim = iso(new Date(h.getFullYear(), h.getMonth() + 2, 0));
+      for (const f of this.d.fixas) {
+        if (f.proximo.length === 7) { const [a, m] = f.proximo.split('-').map(Number); f.proximo = iso(I.diaNoMes(a, m - 1, f.dia)); } // formato da versão 1.1
+        while (f.proximo <= lim && (!f.ate || f.proximo <= f.ate)) {
+          this.d.lancamentos.push({ id: this.d.seq++, ...this.copiaFixa(f), data: f.proximo });
+          f.proximo = seguinte(f, f.proximo);
+        }
       }
+      this.d.fixas = this.d.fixas.filter(f => !f.ate || f.proximo <= f.ate);
     }
+    copiaFixa(f) { return { tipo: f.tipo, valor: f.valor, descricao: f.descricao, categoria: f.categoria, pagamento: f.pagamento, pago: false, fixa: f.id, ...(f.auto ? { auto: true } : {}) }; }
+
+    // Tudo o que está agendado até uma data. "ef" é o dia em que pesa no saldo: o que está atrasado conta como hoje.
+    planejados(ate) {
+      const h = iso(this.hoje), L = this.d.lancamentos.filter(l => !l.pago).map(l => ({ ...l, ef: l.data < h ? h : l.data })).filter(l => l.ef <= ate);
+      for (const f of this.d.fixas) for (let p = f.proximo; p <= ate && (!f.ate || p <= f.ate); p = seguinte(f, p)) L.push({ id: 0, ...this.copiaFixa(f), data: p, ef: p, virtual: true });
+      return L.sort((a, b) => a.ef < b.ef ? -1 : a.ef > b.ef ? 1 : a.data < b.data ? -1 : 1);
+    }
+    saldoEm(ate) { return this.saldo() + this.planejados(ate).reduce((s, l) => s + sinal(l), 0); }
 
     // ---------- cálculos ----------
     saldo() { return this.d.base + this.d.lancamentos.reduce((s, l) => s + (l.pago ? (l.tipo === 'receita' ? l.valor : -l.valor) : 0), 0); }
@@ -55,32 +83,62 @@
 
     // Saldo com que o mês começou: tudo o que foi pago ou recebido antes do dia 1.
     inicial(ym) { return this.d.base + this.d.lancamentos.reduce((s, l) => s + (l.pago && l.data < ym + '-01' ? (l.tipo === 'receita' ? l.valor : -l.valor) : 0), 0); }
-    // Números do mês. pInicial e pAtual (fração das despesas) são null quando o saldo não é positivo.
-    painel(ym) {
-      const m = this.mes(ym), inicial = this.inicial(ym), atual = inicial + m.entradas - m.saidas, f = b => b > 0 ? m.saidas / b : null;
-      return Object.assign(m, { inicial, atual, pInicial: f(inicial), pAtual: f(atual) });
+    /* Números do mês. com=true soma também o que está agendado. pInicial e pFinal são as despesas divididas
+       pelo saldo inicial e pelo saldo final; null quando esse saldo não é positivo. */
+    painel(ym, com) {
+      const hm = iso(this.hoje).slice(0, 7), m = this.mes(ym), real = { entradas: m.entradas, saidas: m.saidas };
+      let inicial = this.inicial(ym), plano = [];
+      if (com && ym >= hm) {
+        const [a, k] = ym.split('-').map(Number), L = this.planejados(iso(new Date(a, k, 0)));
+        plano = L.filter(l => l.ef >= ym + '-01'); inicial += L.filter(l => l.ef < ym + '-01').reduce((s, l) => s + sinal(l), 0);
+      }
+      const aReceber = this.soma(plano, 'receita'), aPagar = this.soma(plano, 'despesa'), entradas = m.entradas + aReceber, saidas = m.saidas + aPagar;
+      const cat = Object.fromEntries(m.cat); plano.forEach(l => { if (l.tipo === 'despesa') cat[l.categoria] = (cat[l.categoria] || 0) + l.valor; });
+      const final = inicial + entradas - saidas, f = b => b > 0 ? saidas / b : null;
+      return { ls: m.ls, plano, real, aReceber, aPagar, entradas, saidas, inicial, final, cat: Object.entries(cat).sort((x, y) => y[1] - x[1]), pInicial: f(inicial), pFinal: f(final) };
     }
     // Saldo no fim do mês corrente se tudo o que está em aberto até lá for pago e recebido.
     previsao() {
-      const h = this.hoje, fim = iso(new Date(h.getFullYear(), h.getMonth() + 1, 0)), ab = this.abertas().filter(l => l.data <= fim);
-      return ab.length ? this.saldo() + this.soma(ab, 'receita') - this.soma(ab, 'despesa') : null;
+      const h = this.hoje, fim = iso(new Date(h.getFullYear(), h.getMonth() + 1, 0));
+      return this.planejados(fim).length ? this.saldoEm(fim) : null;
     }
-    // Saldo ao fim de cada dia do mês (até hoje, no mês corrente).
-    diario(ym) {
-      const h = iso(this.hoje), [a, m] = ym.split('-').map(Number), n = ym === h.slice(0, 7) ? this.hoje.getDate() : new Date(a, m, 0).getDate(), dias = [];
-      let s = this.inicial(ym);
-      const ls = this.d.lancamentos.filter(l => l.pago && l.data.slice(0, 7) === ym);
-      for (let i = 1; i <= n; i++) {
-        const do_dia = ls.filter(l => +l.data.slice(8) === i), e = this.soma(do_dia, 'receita'), g = this.soma(do_dia, 'despesa');
-        s += e - g; dias.push({ dia: i, saldo: s, entrou: e, saiu: g });
+    // Primeiro dia, nos próximos 60, em que o saldo ficaria negativo com o que está agendado.
+    diaNegativo() {
+      let s = this.saldo(); if (s < 0) return null;
+      const L = this.planejados(iso(I.somaDia(this.hoje, 60)));
+      for (let i = 0; i < L.length; i++) { s += sinal(L[i]); if (s < 0 && (i + 1 === L.length || L[i + 1].ef !== L[i].ef)) return { data: L[i].ef, saldo: s }; }
+      return null;
+    }
+    // Saldo dia a dia do mês. Com com=true vai até o fim do mês; "prev" é o saldo contando os agendados.
+    diario(ym, com) {
+      const h = iso(this.hoje), hm = h.slice(0, 7), [a, m] = ym.split('-').map(Number), fim = new Date(a, m, 0).getDate(), p = this.painel(ym, com), dias = [];
+      const real = this.d.lancamentos.filter(l => l.pago && l.data.slice(0, 7) === ym);
+      let s = p.inicial, q = p.inicial;
+      for (let i = 1; i <= (ym === hm && !com ? this.hoje.getDate() : fim); i++) {
+        const x = ym + '-' + String(i).padStart(2, '0'), r = real.filter(l => l.data === x), f = p.plano.filter(l => l.ef === x), futuro = x > h;
+        const e = this.soma(r, 'receita'), g = this.soma(r, 'despesa'), fe = this.soma(f, 'receita'), fg = this.soma(f, 'despesa');
+        s += e - g; q += e - g + fe - fg;
+        dias.push({ dia: i, saldo: futuro ? q : s, prev: q, futuro, hoje: x === h, entrou: e, saiu: g, aEntrar: fe, aSair: fg });
       }
       return dias;
     }
+    // Texto do lembrete de cada um dos próximos 45 dias, para o Android avisar mesmo com o app fechado.
+    lembretes() {
+      const L = this.planejados(iso(I.somaDia(this.hoje, 46))), r = {};
+      const nomes = x => x.slice(0, 3).map(l => (l.tipo === 'receita' ? 'receber ' : '') + l.descricao + ' ' + brl(l.valor) + (l.auto ? ' (automático)' : '')).join(', ') + (x.length > 3 ? ' e mais ' + (x.length - 3) : '');
+      for (let i = 0; i <= 45; i++) {
+        const d = iso(I.somaDia(this.hoje, i)), am = iso(I.somaDia(this.hoje, i + 1)), a = L.filter(l => l.data === d), b = L.filter(l => l.data === am);
+        const t = [a.length && 'Hoje: ' + nomes(a), b.length && 'Amanhã: ' + nomes(b)].filter(Boolean).join('. ');
+        if (t) r[d] = t;
+      }
+      return r;
+    }
     alertas() {
-      const h = this.hoje, hj = iso(h), p = this.painel(hj.slice(0, 7)), L = [], pc = x => Math.floor(x * 100) + '%';
+      const h = this.hoje, hj = iso(h), p = this.painel(hj.slice(0, 7)), pc2 = this.painel(hj.slice(0, 7), true), L = [], pc = x => Math.floor(x * 100) + '%';
       const add = (chave, grave, texto, ir) => L.push({ chave, grave, texto, ir });
       if (p.inicial > 0 && p.saidas > p.inicial) add('inicial!', true, 'Suas despesas passaram do saldo inicial em ' + brl(p.saidas - p.inicial), 'despesas');
       else if (p.pInicial >= 0.8) add('inicial', false, 'Suas despesas já usaram ' + pc(p.pInicial) + ' do saldo inicial', 'despesas');
+      if (p.inicial > 0 && p.saidas <= p.inicial && pc2.saidas > p.inicial) add('inicialPrev', false, 'Com o que está agendado, as despesas do mês vão passar do saldo inicial em ' + brl(pc2.saidas - p.inicial), 'contas');
       if (this.saldo() < 0) add('negativo', true, 'Seu saldo está negativo em ' + brl(-this.saldo()), 'lancamentos');
       const g = Object.fromEntries(p.cat);
       for (const [c, lim] of Object.entries(this.d.limites)) {
@@ -92,8 +150,10 @@
       const at = ab.filter(l => l.data < hj), px = ab.filter(l => l.data >= hj && l.data <= d3), soma = x => brl(this.soma(x, 'despesa'));
       if (at.length) add('atrasada', true, (at.length === 1 ? at[0].descricao + ' está atrasada: ' : at.length + ' contas atrasadas, total de ') + soma(at), 'contas');
       if (px.length) add('vence', false, (px.length === 1 ? px[0].descricao + ' vence ' + this.dataFalada(px[0].data) + ': ' : px.length + ' contas vencem em até 3 dias, total de ') + soma(px), 'contas');
-      const pv = this.previsao();
-      if (pv !== null && pv < 0 && this.saldo() >= 0) add('previsao', false, 'Se pagar tudo o que está em aberto, o mês fecha em ' + brl(pv), 'contas');
+      const neg = this.diaNegativo();
+      if (neg) add('previsao', false, 'Pelo que está agendado, seu saldo fica negativo ' + this.emData(neg.data) + ': ' + brl(neg.saldo), 'contas');
+      const bx = (this.baixas || []).map(id => this.d.lancamentos.find(l => l.id === id)).filter(l => l && l.pago);
+      if (bx.length) add('baixas', false, 'Baixa automática: ' + bx.map(l => l.descricao + ' ' + brl(l.valor)).join(', '), 'lancamentos');
       return L.sort((a, b) => b.grave - a.grave);
     }
     saudacao() {
@@ -111,13 +171,15 @@
       const d = I.deIso(s), mes = I.MESES[d.getMonth()].replace('marco', 'março');
       return (d.getDate() === 1 ? 'primeiro' : d.getDate()) + ' de ' + mes + (d.getFullYear() !== h.getFullYear() ? ' de ' + d.getFullYear() : '');
     }
+    emData(s) { const f = this.dataFalada(s); return /^\d|^primeiro/.test(f) ? 'em ' + f : f; }
     descreve(l) {
       const p = [(l.tipo === 'receita' ? 'Receita' : 'Despesa') + ' de ' + brl(l.valor), l.descricao];
       if (norm(l.categoria) !== norm(l.descricao)) p.push('categoria ' + l.categoria);
-      if (l.fixa) p.push('todo mês, no dia ' + l.fixa + ', a partir de ' + this.dataFalada(l.data));
+      if (l.rec) p.push(repete({ ...l.rec, dia: l.fixa, data: l.data }) + ', a partir de ' + this.dataFalada(l.data) + (l.rec.vezes ? ', ' + l.rec.vezes + (l.rec.vezes > 1 ? ' vezes' : ' vez') : l.rec.ate ? ', até ' + this.dataFalada(l.rec.ate) : ''));
       else if (l.parcelas > 1) p.push('em ' + l.parcelas + ' vezes, primeira parcela ' + this.dataFalada(l.data));
       else p.push((l.pago ? '' : l.tipo === 'receita' ? 'a receber ' : 'a pagar ') + this.dataFalada(l.data));
       if (l.pagamento) p.push(l.pagamento);
+      if (l.auto && !l.pago) p.push('com baixa automática no dia');
       return p.join(', ');
     }
 
@@ -127,15 +189,18 @@
     proporLanc(l) {
       if (!l.descricao) l.descricao = l.categoria;
       if (!l.valor) { this.pend = { tipo: 'valor', l }; return this.r('Qual foi o valor de ' + l.descricao + '?', { ouvir: true }); }
+      if (l.semData) { this.pend = { tipo: 'data', l }; return this.r('Para que dia?', { ouvir: true }); }
       const igual = !l.categoriaDita && this.d.lancamentos.filter(x => x.tipo === l.tipo && norm(x.descricao) === norm(l.descricao)).pop();
       if (igual) l.categoria = igual.categoria;
-      return this.propor({ tipo: 'lancar', l, resumo: this.descreve(l), titulo: 'Novo lançamento', fazer: () => this.incluir(l), feito: 'Gravado.' });
+      return this.propor({ tipo: 'lancar', l, resumo: this.descreve(l), titulo: 'Novo lançamento', fazer: () => this.incluir(l), feito: l.pago ? 'Gravado.' : 'Agendado.' });
     }
     incluir(l) {
       const base = { tipo: l.tipo, descricao: l.descricao, categoria: l.categoria, pagamento: l.pagamento };
-      if (l.fixa) {
-        this.d.fixas.push({ id: this.d.seq++, ...base, valor: l.valor, dia: l.fixa, proximo: l.data.slice(0, 7) });
-        this._fixas(iso(new Date(this.hoje.getFullYear(), this.hoje.getMonth() + 1, 1)).slice(0, 7));
+      if (l.auto && !l.pago) base.auto = true;
+      if (l.rec) {
+        const f = { id: this.d.seq++, ...base, valor: l.valor, dia: l.fixa, u: l.rec.u, n: l.rec.n, proximo: l.data };
+        if (l.rec.vezes) { let p = l.data; for (let i = 1; i < l.rec.vezes; i++) p = seguinte(f, p); f.ate = p; } else if (l.rec.ate) f.ate = l.rec.ate;
+        this.d.fixas.push(f); this._fixas();
         return;
       }
       const n = l.parcelas || 1, cada = Math.floor(l.valor / n), sobra = l.valor - cada * n, dia = I.deIso(l.data).getDate();
@@ -188,6 +253,11 @@
         if (!v) return this.r('Não entendi o valor. Diga, por exemplo, quarenta e cinco reais. Ou diga cancelar.', { ouvir: true });
         p.l.valor = v.valor; return this.proporLanc(p.l);
       }
+      if (p.tipo === 'data') {
+        const dt = I.acharData(/^(o )?\d{1,2}$/.test(n) ? 'dia ' + n.replace(/^o /, '') : norm(t), this.hoje, true);
+        if (!dt) return this.r('Não entendi o dia. Diga, por exemplo, dia quinze, ou sexta-feira que vem. Ou diga cancelar.', { ouvir: true });
+        p.l.data = dt.data; p.l.semData = false; return this.proporLanc(p.l);
+      }
       const SIM = /^(sim|confirma|confirmo|confirmar|confirmado|isso|isso mesmo|pode|certo|ok|salva|salvar|grava|gravar|correto|exato|claro|positivo|perfeito|ta|esta|e isso)( (sim|confirma|confirmo|confirmar|confirmado|isso|mesmo|pode|certo|ok|salva|salvar|grava|gravar|correto|exato|claro|perfeito|ai|por favor|ser|obrigad[oa]))*$/;
       if (SIM.test(n)) {
         if (p.duplo) { p.duplo = false; return this.r('Isso apaga todos os dados. Tem certeza? Diga sim para apagar.', { ouvir: true }); }
@@ -214,11 +284,13 @@
         const c = I.nomeCategoria(t.slice(t.length - m[1].length), l.tipo);
         if (c) { l.categoria = c; l.categoriaDita = true; corta({ ini: m.index, fim: n.length }); }
       }
+      if ((m = resto.match(/\b(sem )?(?:baixa |debito )?automatic[oa]\b/)) && !l.pago) { l.auto = !m[1]; corta({ ini: m.index, fim: m.index + m[0].length }); }
       const pg = I.acharPagamento(resto); if (pg) { l.pagamento = pg.pagamento; corta(pg); }
       const dt = I.acharData(resto, this.hoje, !l.pago);
       if (dt) {
         l.data = dt.data; corta(dt);
         if (l.fixa) l.fixa = I.deIso(dt.data).getDate();
+        l.semData = false;
         if (dt.data > iso(this.hoje)) l.pago = false;
       }
       if ((m = resto.match(/\b(\d{1,3})\s?(x|vezes|parcelas)\b/)) && !l.fixa) { l.parcelas = Math.max(1, Math.min(120, +m[1])); corta({ ini: m.index, fim: m.index + m[0].length }); }
@@ -254,10 +326,10 @@
         }
         case 'apagar': {
           const l = this.achar(c.alvo); if (!l) return this.r('Não achei esse lançamento.');
-          return this.propor({ titulo: 'Apagar lançamento', resumo: 'Apagar ' + this.descreve({ ...l, fixa: null }), feito: 'Apagado.', fazer: () => { d.lancamentos = d.lancamentos.filter(x => x !== l); } });
+          return this.propor({ titulo: 'Apagar lançamento', resumo: 'Apagar ' + this.descreve(l), feito: 'Apagado.', fazer: () => { d.lancamentos = d.lancamentos.filter(x => x !== l); } });
         }
         case 'apagarFixa': {
-          const f = this.achar(c.alvo, d.fixas.map(x => ({ ...x, data: x.proximo + '-01' }))); if (!f) return this.r('Não achei essa conta fixa.');
+          const f = this.achar(c.alvo, d.fixas.map(x => ({ ...x, data: x.proximo }))); if (!f) return this.r('Não achei essa conta fixa.');
           return this.propor({ titulo: 'Encerrar conta fixa', resumo: 'Encerrar a conta fixa ' + f.descricao + ', de ' + brl(f.valor) + ', e apagar as próximas em aberto', feito: 'Conta fixa encerrada.',
             fazer: () => { const h = iso(this.hoje); d.fixas = d.fixas.filter(x => x.id !== f.id); d.lancamentos = d.lancamentos.filter(x => !(x.fixa === f.id && !x.pago && x.data >= h)); } });
         }
@@ -271,6 +343,13 @@
         case 'saldo':
           if (c.inicial) { const ym = iso(this.hoje).slice(0, 7); return this.propor({ titulo: 'Saldo inicial', resumo: 'Definir o saldo inicial deste mês como ' + brl(c.valor), feito: 'Saldo inicial gravado.', fazer: () => { d.base += c.valor - this.inicial(ym); } }); }
           return this.propor({ titulo: 'Ajustar saldo', resumo: 'Ajustar o saldo atual para ' + brl(c.valor), feito: 'Saldo ajustado.', fazer: () => { d.base += c.valor - this.saldo(); } });
+        case 'corrigirFixa': {
+          const f = this.achar(c.alvo, d.fixas.map(x => ({ ...x, data: x.proximo }))), v = I.acharValor(norm(c.novo));
+          if (!f) return this.r('Não achei essa conta fixa.');
+          if (!v) return this.r('Na conta fixa dá para mudar o valor. Diga, por exemplo: mudar a conta fixa ' + f.descricao + ' para cem reais. Para mudar o dia, apague e crie de novo.');
+          return this.propor({ titulo: 'Corrigir conta fixa', resumo: 'Mudar ' + f.descricao + ', ' + repete(f) + ', de ' + brl(f.valor) + ' para ' + brl(v.valor) + ', nas próximas em aberto', feito: 'Corrigido.',
+            fazer: () => { d.fixas.find(x => x.id === f.id).valor = v.valor; const h = iso(this.hoje); d.lancamentos.forEach(x => { if (x.fixa === f.id && !x.pago && x.data >= h) x.valor = v.valor; }); } });
+        }
         case 'corrigir': return this.corrigir(c);
         case 'consulta': return this.consulta(c);
         default: return this.r('Não entendi: "' + texto + '". Diga, por exemplo: gastei trinta reais na padaria.');
@@ -278,8 +357,8 @@
     }
 
     corrigir(c) {
-      const l = this.achar(c.alvo);
-      if (!l) return this.r('Não achei esse lançamento.');
+      const l = this.achar(c.alvo, c.aberta && !c.alvo.ultimo ? this.abertas() : undefined);
+      if (!l) return this.r(c.aberta ? 'Não achei essa conta em aberto.' : 'Não achei esse lançamento.');
       if (!c.novo) return this.r('Diga o que mudar, como: corrigir o último para cinquenta reais.');
       const n = norm(c.novo), novo = {}, campo = c.campo;
       const dt = I.acharData(n, this.hoje, !l.pago), pg = I.acharPagamento(n), v = I.acharValor(n);
@@ -296,7 +375,7 @@
       if (!k || !novo[k]) return this.r('Não entendi a correção. Diga, por exemplo: mudar o valor do último para cinquenta reais.');
       const nome = { valor: 'o valor', data: 'a data', categoria: 'a categoria', descricao: 'o nome', pagamento: 'o pagamento' }[k];
       const m = x => k === 'valor' ? brl(x) : k === 'data' ? this.dataFalada(x) : x || 'não informado';
-      return this.propor({ titulo: 'Corrigir lançamento', resumo: 'Em ' + l.descricao + ', de ' + brl(l.valor) + ', ' + this.dataFalada(l.data) + ', mudar ' + nome + ' de ' + m(l[k]) + ' para ' + m(novo[k]), feito: 'Corrigido.', fazer: () => Object.assign(l, novo) });
+      return this.propor({ titulo: 'Corrigir lançamento', resumo: 'Em ' + l.descricao + ', de ' + brl(l.valor) + ', ' + this.dataFalada(l.data) + ', mudar ' + nome + ' de ' + m(l[k]) + ' para ' + m(novo[k]), feito: 'Corrigido.', fazer: () => { Object.assign(l, novo); if (l.data > iso(this.hoje)) l.pago = false; } });
     }
 
     consulta(c) {
@@ -304,13 +383,18 @@
       if (c.que === 'alertas') { const l = this.alertas(); return this.r(l.length ? l.map(a => a.texto).join('. ') + '.' : 'Nenhum alerta. Está tudo em dia.', { tela: 'inicio' }); }
       if (c.que === 'inicial') return this.r('O saldo inicial deste mês é ' + brl(this.inicial(iso(this.hoje).slice(0, 7))) + '.', { tela: 'inicio' });
       if (c.que === 'percentual') {
-        const p = this.painel(iso(this.hoje).slice(0, 7)), t = [[p.pInicial, 'inicial'], [p.pAtual, 'atual']].filter(x => x[0] !== null).map(x => pct(x[0]) + ' do saldo ' + x[1]);
+        const p = this.painel(iso(this.hoje).slice(0, 7)), t = [[p.pInicial, 'inicial'], [p.pFinal, 'atual']].filter(x => x[0] !== null).map(x => pct(x[0]) + ' do saldo ' + x[1]);
         return this.r(t.length ? 'Suas despesas do mês, de ' + brl(p.saidas) + ', equivalem a ' + t.join(' e ') + '.' : 'Não dá para calcular o percentual, porque o saldo está zerado ou negativo.', { tela: 'inicio' });
       }
       if (c.que === 'saldo') return this.r('Seu saldo é ' + brl(this.saldo()) + '.', { tela: 'inicio' });
+      if (c.que === 'previsto') return this.r(c.ate < iso(this.hoje) ? 'Só consigo prever daqui para a frente.' : 'Contando tudo o que está agendado, seu saldo ' + this.emData(c.ate) + ' será de ' + brl(this.saldoEm(c.ate)) + '.', { tela: 'inicio' });
+      if (c.que === 'aReceber') {
+        const L = this.planejados(iso(I.somaDia(this.hoje, 30))).filter(l => l.tipo === 'receita');
+        return this.r(L.length ? 'Nos próximos 30 dias você tem ' + brl(this.soma(L, 'receita')) + ' a receber. O próximo é ' + L[0].descricao + ', ' + brl(L[0].valor) + ', ' + this.dataFalada(L[0].data) + '.' : 'Nada a receber nos próximos 30 dias.', { tela: 'contas' });
+      }
       if (c.que === 'contas') {
         const h = this.hoje, h30 = iso(new Date(h.getFullYear(), h.getMonth(), h.getDate() + 30));
-        const a = this.abertas().filter(l => l.tipo === 'despesa' && l.data <= h30);
+        const a = this.planejados(h30).filter(l => l.tipo === 'despesa');
         if (!a.length) return this.r('Você não tem contas a pagar nos próximos 30 dias.', { tela: 'contas' });
         const at = a.filter(l => l.data < iso(h)).length;
         return this.r('Até 30 dias, ' + (a.length === 1 ? 'uma conta' : a.length + ' contas') + ', total de ' + brl(this.soma(a, 'despesa')) + (at ? ', ' + at + (at > 1 ? ' atrasadas' : ' atrasada') : '') + '. ' + (at ? 'A mais antiga é ' : 'A próxima é ') + a[0].descricao + ', ' + brl(a[0].valor) + ', ' + this.dataFalada(a[0].data) + '.', { tela: 'contas' });
@@ -342,6 +426,6 @@
         [l.data.split('-').reverse().join('/'), l.tipo, q(l.descricao), q(l.categoria), (l.valor / 100).toFixed(2).replace('.', ','), q(l.pagamento), l.pago ? 'ok' : 'em aberto', q(l.parcela)].join(';'))).join('\r\n');
     }
   }
-  const API = { Assistente, brl, pct, NOVO, valido };
+  const API = { Assistente, brl, pct, NOVO, valido, repete };
   if (typeof module !== 'undefined') module.exports = API; else raiz.Motor = API;
 })(this);

@@ -201,6 +201,7 @@
   const VAZIAS = new Set(('a o as os um uma uns umas de do da dos das em no na nos nas com por pelo pela para pra pro ao e que foi deu custou valor total reais real ' +
     'eu me meu minha hoje gastei gasto gastos paguei pagar pago comprei compra despesa recebi receber recebimento ganhei entrou caiu vendi receita entrada lancar lance lanca registrar registra ' +
     'registre anotar anota anote adicionar adiciona adicione gravar grava grave novo nova conta fixa fixo mensal mensalmente vence vencendo vencimento tenho preciso vou parcelado parcelada parcelei parcelas dividido vezes so ai ' +
+    'agendar agende agenda agendado agendada agendamento programar programe programa programado programada marcar marque marca pagamento data partir comecando seguinte proximo proxima ' +
     'mais numa num ja esse essa este esta').split(' '));
   function limpar(t) {
     let w = t.split(/\s+/).filter(Boolean);
@@ -216,7 +217,7 @@
     return c.join('');
   };
 
-  const V_DESP = /\b(gastei|gasto|paguei|pagar|comprei|compra|despesa|parcelei|perdi|devo|vence|vencimento)\b/;
+  const V_DESP = /\b(pagamento|gastei|gasto|paguei|pagar|comprei|compra|despesa|parcelei|perdi|devo|vence|vencimento)\b/;
   const V_REC = /\b(recebi|receber|recebimento|ganhei|entrou|caiu|vendi|receita|entrada|me pagou|me pagaram|depositaram|salario|reembolso|rendimento|rendeu)\b/;
 
   function lancamento(texto, hoje) {
@@ -228,19 +229,50 @@
     const tira = x => { if (x) { marcas.push(x); resto = apagaTrechos(resto, [x]); } return x; };
     const trecho = m => m && { ini: m.index, fim: m.index + m[0].length };
 
-    let fixa = null, m;
-    if ((m = resto.match(/\btod[oa]s? (?:o )?(?:dia (\d{1,2}|primeiro)|(?:os )?mes(?:es)?(?:,? (?:no )?dia (\d{1,2}|primeiro))?)\b/))) {
-      const dia = m[1] || m[2];
-      fixa = dia === 'primeiro' ? 1 : dia ? +dia : -1;
-      tira(trecho(m));
-    } else if ((m = resto.match(/\b(mensal|mensalmente|conta fixa|despesa fixa|receita fixa|por mes)\b/))) { fixa = -1; tira(trecho(m)); }
+    let m;
+    const comecaPago = /^(ja )?(gastei|paguei|comprei|recebi|ganhei)\b/.test(n);
+    const agendar = !comecaPago && /\b(agend\w*|program(?:ar|e|ado|ada|a)|marcar?|marque)\b/.test(n);
+    let auto = null;
+    if ((m = resto.match(/\b(?:no |em |com |por )?(?:(debito) automatico|(?:pagamento |baixa |credito )?automatic(?:o|a|amente))\b/))) { auto = m[1] ? 'Débito' : 'sim'; tira(trecho(m)); }
+
+    // Repetição: rec = { u: 'd' (dias) | 'm' (meses), n }, com fim opcional.
+    let rec = null, fixa = null, semana = null;
+    const REC = [
+      [/\ba? ?cada (\d{1,3}) (dia|semana|quinzena|mes|ano)(?:s|es)?\b/, x => ({ dia: ['d', 1], semana: ['d', 7], quinzena: ['d', 15], mes: ['m', 1], ano: ['m', 12] }[x[2]].map((y, i) => i ? y * Math.max(1, +x[1]) : y))],
+      [/\btod[oa]s? (?:o |os |as )?(?:dia (\d{1,2}|primeiro)|mes(?:es)?(?:,? (?:no )?dia (\d{1,2}|primeiro))?)\b/, x => { const d = x[1] || x[2]; fixa = d === 'primeiro' ? 1 : d ? +d : -1; return ['m', 1]; }],
+      [/\btod[oa]s? (?:o |a |os |as )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)s?(?:[- ]feiras?)?\b/, x => { semana = SEMANA.indexOf(x[1]); return ['d', 7]; }],
+      [/\b(semanal(mente)?|toda semana|todas as semanas|por semana)\b/, () => ['d', 7]], [/\b(quinzenal(mente)?|toda quinzena|por quinzena)\b/, () => ['d', 15]],
+      [/\b(diariamente|todos os dias)\b/, () => ['d', 1]], [/\bbimestral(mente)?\b/, () => ['m', 2]], [/\btrimestral(mente)?\b/, () => ['m', 3]], [/\bsemestral(mente)?\b/, () => ['m', 6]],
+      [/\b(anual(mente)?|todo ano|todos os anos|por ano)\b/, () => ['m', 12]], [/\b(mensal|mensalmente|conta fixa|despesa fixa|receita fixa|por mes)\b/, () => ['m', 1]]
+    ];
+    for (const [re, f] of REC) if ((m = resto.match(re))) { const [u, k] = f(m); rec = { u, n: k }; tira(trecho(m)); break; }
+    if ((rec || !comecaPago) && (m = resto.match(/\b(?:por|durante) (\d{1,3}) (dias|semanas|mes|meses|anos?|vezes)\b/)) && (rec || /mes/.test(m[2]))) {
+      rec = rec || { u: 'm', n: 1 };
+      const k = +m[1], dias = { dias: 1, semanas: 7 }[m[2]], ms = /^mes/.test(m[2]) ? 1 : /^ano/.test(m[2]) ? 12 : 0;
+      const t = m[2] === 'vezes' ? k : rec.u === 'm' ? k * (ms || dias / 30) / rec.n : k * (dias || ms * 30.4) / rec.n;
+      rec.vezes = Math.max(1, Math.round(t)); tira(trecho(m));
+    }
+    if (rec && (m = resto.match(new RegExp('\\bate (?:o )?(?:fim (?:do |de )?|mes de )?(ano|' + MESES.join('|') + ')(?: de (\\d{4}))?\\b')))) {
+      let Y = m[2] ? +m[2] : hoje.getFullYear(); const M = m[1] === 'ano' ? 11 : MESES.indexOf(m[1]);
+      if (!m[2] && M < hoje.getMonth()) Y++;
+      rec.ate = iso(new Date(Y, M + 1, 0)); tira(trecho(m));
+    } else if (rec && (m = resto.match(/\bate (?:o )?/))) {
+      const f = acharData(resto.slice(m.index + m[0].length), hoje, true);
+      if (f && f.ini === 0) { rec.ate = f.data; tira({ ini: m.index, fim: m.index + m[0].length + f.fim }); }
+    }
+    let base = hoje;
+    if (rec && (m = resto.match(new RegExp('\\b(?:a partir de|comecando em|desde) (' + MESES.join('|') + ')(?: de (\\d{4}))?\\b')))) {
+      const M = MESES.indexOf(m[1]), Y = m[2] ? +m[2] : hoje.getFullYear() + (M < hoje.getMonth() ? 1 : 0);
+      base = new Date(Y, M, 1); if (base < hoje) base = hoje; tira(trecho(m));
+    }
+    if (rec && fixa === null) fixa = -1;
     if (fixa > 31) fixa = -1;
 
     let parcelas = 1, porParcela = false;
     if ((m = resto.match(/\b(?:parcelad[oa] |dividid[oa] |parcelei )?(?:em )?(\d{1,3})\s?(?:x|vezes|parcelas)\b( de(?= (?:r\$ )?\d))?/))) {
       parcelas = Math.max(1, Math.min(120, +m[1])); porParcela = !!m[2]; tira(trecho(m));
     }
-    let futuro = fixa !== null || /\b(vence|vencimento|vencendo|pagar|receber|devo)\b/.test(n);
+    let futuro = !!rec || agendar || /\b(vence|vencimento|vencendo|pagar|receber|devo)\b/.test(n);
     const dt = tira(acharData(resto, hoje, futuro));
     const pg = tira(acharPagamento(resto));
     const vl = tira(acharValor(resto));
@@ -248,9 +280,16 @@
     if (data > iso(hoje)) futuro = true;
     if (fixa === -1) fixa = dt ? deIso(dt.data).getDate() : hoje.getDate();
     if (fixa) {
-      let q = diaNoMes(hoje.getFullYear(), hoje.getMonth(), fixa);
-      if (q < hoje) q = diaNoMes(hoje.getFullYear(), hoje.getMonth() + 1, fixa);
-      data = iso(q);
+      if (rec.u === 'm' && (rec.n === 1 || !dt)) {
+        const de = dt && dt.data > iso(base) ? deIso(dt.data) : base;
+        let q = diaNoMes(de.getFullYear(), de.getMonth(), fixa);
+        if (q < de) q = diaNoMes(de.getFullYear(), de.getMonth() + 1, fixa);
+        data = iso(q);
+      } else {
+        if (!dt) data = iso(base);
+        if (semana !== null) { const x = deIso(data); data = iso(somaDia(x, (semana - x.getDay() + 7) % 7)); }
+      }
+      fixa = deIso(data).getDate() === fixa || rec.u === 'm' && rec.n === 1 ? fixa : deIso(data).getDate();
     }
     let categoria = null;
     if ((m = resto.match(/\bcategoria (?:de )?([a-z]+)/))) {
@@ -259,7 +298,8 @@
     const desc = apagaTrechos(t, marcas).split(/\u0001+/).map(limpar).filter(Boolean).join(' ');
     const valor = vl ? (porParcela ? vl.valor * parcelas : vl.valor) : null;
     return {
-      tipo, valor, data, pagamento: pg ? pg.pagamento : null, parcelas: fixa ? 1 : parcelas, fixa,
+      tipo, valor, data, pagamento: pg ? pg.pagamento : auto === 'Débito' ? 'Débito' : null, parcelas: fixa ? 1 : parcelas, fixa, rec,
+      auto: !!auto && futuro, semData: agendar && !dt && !rec,
       pago: !futuro, descricao: maiuscula(desc), categoria: categoria || acharCategoria(n, tipo) || 'Outros', categoriaDita: !!categoria
     };
   }
@@ -325,16 +365,29 @@
       const c = norm(esq).match(/\b(valor|preco|categoria|data|vencimento|descricao|nome|pagamento|forma de pagamento)\b/);
       const campo = c && ({ preco: 'valor', vencimento: 'data', nome: 'descricao', 'forma de pagamento': 'pagamento' }[c[1]] || c[1]);
       if (c) esq = esq.slice(0, c.index) + ' ' + esq.slice(c.index + c[0].length);
+      const ehFixa = /\b(fix[oa]|recorrente|mensal)\b/.test(norm(esq));
+      if (ehFixa) esq = esq.replace(/\b(conta|receita|despesa)?\s*(fix[oa]|recorrente|mensal)\b/i, ' ');
       const alvo = alvoDe(esq);
+      if (ehFixa) return { acao: 'corrigirFixa', alvo, novo: t.slice(i).replace(/^ (para|pra) /i, '') };
       return { acao: 'corrigir', campo, alvo: alvo.texto || alvo.valor || alvo.ultimo ? alvo : { ultimo: true }, novo: t.slice(i).replace(/^ (para|pra) /i, '') };
     }
+    if (/^(adi[ae]|adiar|antecip|remarc|reagend)/.test(n) && (m = t.match(/ (para|pra) /i)))
+      return { acao: 'corrigir', campo: 'data', aberta: true, alvo: alvoDe(t.slice(0, m.index).replace(/^\S+\s*/, '')), novo: t.slice(m.index + m[0].length) };
     if (/^(ajuda|comandos|o que (eu )?posso)/.test(n)) return { acao: 'tela', tela: 'ajuda' };
-    if ((m = n.match(/^(?:abr\w*|ir para|mostr\w*|ver)\b.*\b(inicio|resumo|lancamentos|extrato|contas|comandos|ajuda)\b/)))
-      return { acao: 'tela', tela: { inicio: 'inicio', resumo: 'inicio', lancamentos: 'lancamentos', extrato: 'lancamentos', contas: 'contas', comandos: 'ajuda', ajuda: 'ajuda' }[m[1]] };
+    if ((m = n.match(/^(?:abr\w*|ir para|mostr\w*|ver)\b.*\b(inicio|resumo|lancamentos|extrato|contas|agenda|calendario|comandos|ajuda)\b/)))
+      return { acao: 'tela', tela: { inicio: 'inicio', resumo: 'inicio', lancamentos: 'lancamentos', extrato: 'lancamentos', contas: 'contas', agenda: 'contas', calendario: 'contas', comandos: 'ajuda', ajuda: 'ajuda' }[m[1]] };
     const verboInicial = /^(gastei|paguei|comprei|recebi|ganhei)\b/.test(n);
     const pergunta = /^(quanto|quanta|qual|quais|me (diga|fala|mostra)|mostr|resumo|total|saldo$|meu saldo$|o que|tem conta)/.test(n);
     if (pergunta) {
       const p = periodo(n, hoje);
+      if (/\b(previst[oa]|previsao|projetad[oa]|vou ter|vai (?:sobrar|ficar))\b/.test(n) || /\bsaldo\b.*\b(fim|final) (do|de)\b/.test(n)) {
+        let ate = acharData(n, hoje, true), k = n.match(new RegExp('\\b(' + MESES.join('|') + ')\\b'));
+        if (ate && !/\b(mes que vem|proximo mes)\b/.test(n)) ate = ate.data;
+        else { const M = k ? MESES.indexOf(k[1]) : hoje.getMonth() + (ate ? 1 : 0); ate = iso(new Date(hoje.getFullYear() + (k && M < hoje.getMonth() ? 1 : 0), M + 1, 0)); }
+        return { acao: 'consulta', que: 'previsto', ate };
+      }
+      if (/\b(receber|recebimentos)\b/.test(n)) return { acao: 'consulta', que: 'aReceber' };
+      if (/\b(agendad[oa]s?|agenda|programad[oa]s?|proximos? pagamentos?)\b/.test(n)) return { acao: 'consulta', que: 'contas' };
       if (/\balertas?\b/.test(n)) return { acao: 'consulta', que: 'alertas' };
       if (/\b(percentual|percentagem|porcentagem|por (cento|100)|proporcao|comprometi)\b/.test(n)) return { acao: 'consulta', que: 'percentual' };
       if (/\bsaldo inicial\b/.test(n)) return { acao: 'consulta', que: 'inicial' };
@@ -354,15 +407,15 @@
       return { acao: 'limite', valor: v && v.valor, categoria: nomeCategoria(c, 'despesa') };
     }
     if (!verboInicial && v && /\bsaldo\b|\btenho\b.*\b(na conta|no banco)\b/.test(n)) return { acao: 'saldo', inicial: /\binicial\b/.test(n), valor: v.valor * (/\b(menos|negativo)\b/.test(n) ? -1 : 1) };
-    if ((m = n.match(/^(?:marcar?|marque|dar? baixa (?:n[ao]|em)?|de baixa (?:n[ao]|em)?)\s*(.*?)(?:\s+como (?:pag[ao]|recebid[ao]))?$/)))
+    if (!/^(marcar?|marque) (um |o )?(pagamento|recebimento)\b/.test(n) && (m = n.match(/^(?:marcar?|marque|dar? baixa (?:n[ao]|em)?|de baixa (?:n[ao]|em)?)\s*(.*?)(?:\s+como (?:pag[ao]|recebid[ao]))?$/)))
       return { acao: 'pagar', alvo: alvoDe(m[1]), lanc: null };
     const l = lancamento(texto, hoje);
-    if (/^(ja )?(paguei|recebi)\b/.test(n) && l.fixa === null && l.parcelas === 1) return { acao: 'pagar', alvo: { texto: norm(l.descricao), valor: null }, lanc: l };
-    const soNome = !l.valor && !V_DESP.test(n) && !V_REC.test(n);
+    if (/^(ja )?(paguei|recebi)\b/.test(n) && !l.rec && l.parcelas === 1) return { acao: 'pagar', alvo: { texto: norm(l.descricao), valor: null }, lanc: l };
+    const soNome = !l.valor && !l.semData && !/^(agend|program)/.test(n) && !V_DESP.test(n) && !V_REC.test(n);
     if (soNome) return { acao: 'desconhecido' };
     return { acao: 'lancar', lanc: l };
   }
 
-  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, lerNome, limpar, maiuscula, iso, deIso, somaMes, diaNoMes, MESES };
+  const API = { norm, numerizar, acharData, acharValor, acharPagamento, acharCategoria, nomeCategoria, interpretar, lerNome, limpar, maiuscula, iso, deIso, somaMes, somaDia, diaNoMes, MESES };
   if (typeof module !== 'undefined') module.exports = API; else raiz.Interprete = API;
 })(this);

@@ -48,7 +48,7 @@ import java.util.Locale;
 
 /** Mostra a tela (assets/index.html) e oferece a ela voz, fala e gravação no aparelho. */
 public class MainActivity extends Activity {
-    private static final int PEDE_MICROFONE = 1, EXPORTA = 2, IMPORTA = 3;
+    private static final int PEDE_MICROFONE = 1, EXPORTA = 2, IMPORTA = 3, PEDE_AVISOS = 4;
     private static final int LIMITE_ARQUIVO = 20 * 1024 * 1024;
 
     private static final long TOLERANCIA_MS = 30_000; // sair por menos que isso não pede a digital de novo
@@ -430,6 +430,14 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public boolean separarDanificado() {
             return arquivo().getBaseFile().renameTo(new File(getFilesDir(), "danificado-" + System.currentTimeMillis() + ".json"));
+        }
+        /** textos: { "AAAA-MM-DD": "aviso do dia" }. pedir: há algo novo na agenda, então vale pedir a permissão de avisar. */
+        @JavascriptInterface public void lembretes(String textos, boolean pedir) {
+            Lembrete.guardar(getApplicationContext(), textos);
+            if (pedir && Build.VERSION.SDK_INT >= 33) runOnUiThread(() -> {
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PEDE_AVISOS);
+            });
         }
         @JavascriptInterface public void escutar() { runOnUiThread(MainActivity.this::escutar); }
         @JavascriptInterface public void pararEscuta() { runOnUiThread(MainActivity.this::soltarOuvido); }

@@ -20,23 +20,29 @@
 
   const L = 340, H = 150, X0 = 6, X1 = 334, Y0 = 14, Y1 = 126;
   function escala(dias, inicial) {
-    const vs = dias.map(d => d.saldo).concat(inicial), mi = Math.min(...vs), ma = Math.max(...vs), f = (ma - mi || Math.abs(ma) || 100) * 0.08;
+    const vs = dias.flatMap(d => d.futuro ? [d.saldo] : [d.saldo, d.hoje ? d.prev : d.saldo]).concat(inicial), mi = Math.min(...vs), ma = Math.max(...vs), f = (ma - mi || Math.abs(ma) || 100) * 0.08;
     const a = mi - f, b = ma + f, n = dias.length;
     // O primeiro ponto é o saldo inicial, na borda esquerda.
     return { x: i => X0 + (X1 - X0) * (i + 1) / n, y: v => Y1 - (Y1 - Y0) * (v - a) / (b - a), a, b };
   }
+  // Traço cheio: o que já aconteceu. Tracejado: o que está agendado.
   function linha(dias, inicial) {
-    const e = escala(dias, inicial), pts = [[X0, e.y(inicial)]].concat(dias.map((d, i) => [e.x(i), e.y(d.saldo)]));
-    const p = pts.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(''), yi = e.y(inicial).toFixed(1), u = pts[pts.length - 1];
-    const zero = e.a < 0 && e.b > 0 ? `<line x1="${X0}" x2="${X1}" y1="${e.y(0)}" y2="${e.y(0)}" class="zero"/>` : '';
-    return `<svg id="linha" viewBox="0 0 ${L} ${H}" tabindex="0" role="slider" aria-label="Saldo por dia" aria-valuemin="1" aria-valuemax="${dias.length}" aria-valuenow="${dias.length}" aria-valuetext="Dia ${dias.length}, ${brl(dias[dias.length - 1].saldo)}">
-      <path d="${p}L${u[0]} ${Y1}L${X0} ${Y1}Z" class="area"/>${zero}<line x1="${X0}" x2="${X1}" y1="${yi}" y2="${yi}" class="ref"/><path d="${p}" class="traco"/>
-      <line class="mira" x1="${u[0]}" x2="${u[0]}" y1="${Y0 - 8}" y2="${Y1}"/><circle class="ponto" cx="${u[0]}" cy="${u[1]}" r="5"/>
-      <text x="${X0}" y="145">dia 1</text><text x="${X1}" y="145" text-anchor="end">${dias.length > 1 ? 'dia ' + dias.length : ''}</text></svg>`;
+    const e = escala(dias, inicial), ih = dias.findIndex(d => d.hoje), ult = dias.length - 1, q = (x, v) => x.toFixed(1) + ' ' + e.y(v).toFixed(1);
+    const reais = dias.map((d, i) => [d, i]).filter(x => !x[0].futuro), futuros = dias.map((d, i) => [d, i]).filter(x => x[0].futuro);
+    const real = reais.length ? 'M' + [q(X0, inicial)].concat(reais.map(([d, i]) => q(e.x(i), d.saldo))).join('L') : '';
+    const partida = ih >= 0 ? [q(e.x(ih), dias[ih].saldo), q(e.x(ih), dias[ih].prev)] : [q(X0, inicial)];
+    const temPrev = futuros.length || ih >= 0 && dias[ih].prev !== dias[ih].saldo, prev = temPrev ? 'M' + partida.concat(futuros.map(([d, i]) => q(e.x(i), d.saldo))).join('L') : '';
+    const area = (c, x0, x1, k) => c ? `<path d="${c}L${x1.toFixed(1)} ${Y1}L${x0.toFixed(1)} ${Y1}Z" class="area ${k}"/>` : '', yi = e.y(inicial).toFixed(1), s = ih >= 0 ? ih : ult;
+    const zero = e.a < 0 && e.b > 0 ? `<line x1="${X0}" x2="${X1}" y1="${e.y(0)}" y2="${e.y(0)}" class="zero"/><text x="${X1}" y="${e.y(0) - 4}" text-anchor="end">zero</text>` : '';
+    const xh = ih >= 0 ? e.x(ih) : 0, rot = ih >= 0 && futuros.length && xh > 60 && xh < X1 - 60 ? `<text x="${xh}" y="145" text-anchor="middle">hoje</text>` : '';
+    return `<svg id="linha" viewBox="0 0 ${L} ${H}" tabindex="0" role="slider" aria-label="Saldo por dia" aria-valuemin="1" aria-valuemax="${dias.length}" aria-valuenow="${s + 1}" aria-valuetext="Dia ${s + 1}, ${brl(dias[s].saldo)}">
+      ${area(real, X0, reais.length ? e.x(reais[reais.length - 1][1]) : X0, '')}${area(prev, ih >= 0 ? xh : X0, e.x(ult), 'fraca')}${zero}<line x1="${X0}" x2="${X1}" y1="${yi}" y2="${yi}" class="ref"/><path d="${real}" class="traco"/><path d="${prev}" class="traco previsto"/>
+      <line class="mira" x1="${e.x(s)}" x2="${e.x(s)}" y1="${Y0 - 8}" y2="${Y1}"/><circle class="ponto" cx="${e.x(s)}" cy="${e.y(dias[s].saldo)}" r="5"/>
+      <text x="${X0}" y="145">dia 1</text>${rot}<text x="${X1}" y="145" text-anchor="end">${dias.length > 1 ? 'dia ' + dias.length : ''}</text></svg>`;
   }
   function ligarLinha(svg, dias, inicial, mostrar) {
     if (!svg) return;
-    const e = escala(dias, inicial), mira = svg.querySelector('.mira'), pt = svg.querySelector('.ponto'); let i = dias.length - 1;
+    const e = escala(dias, inicial), mira = svg.querySelector('.mira'), pt = svg.querySelector('.ponto'), ih = dias.findIndex(d => d.hoje); let i = ih >= 0 ? ih : dias.length - 1;
     const vai = k => {
       i = Math.max(0, Math.min(dias.length - 1, k)); const x = e.x(i);
       mira.setAttribute('x1', x); mira.setAttribute('x2', x); pt.setAttribute('cx', x); pt.setAttribute('cy', e.y(dias[i].saldo));
@@ -49,10 +55,22 @@
     vai(i);
   }
 
-  // Receitas e despesas lado a lado, por mês. Tocar em um mês abre aquele mês.
+  // Receitas e despesas lado a lado, por mês; a parte listrada é o que está agendado. Tocar em um mês abre aquele mês.
   function meses(ms, atual) {
-    const mx = Math.max(1, ...ms.map(m => Math.max(m.entradas, m.saidas))), h = v => v ? Math.max(3, v / mx * 100) : 0;
-    return `<div class="meses">${ms.map(m => `<button type="button" data-ym="${m.ym}" ${m.ym === atual ? 'aria-current="true"' : ''} aria-label="${esc(m.nome)}: entrou ${brl(m.entradas)}, saiu ${brl(m.saidas)}"><span class="colunas"><i class="rec" style="height:${h(m.entradas)}%"></i><i class="des" style="height:${h(m.saidas)}%"></i></span><span>${esc(m.curto)}</span></button>`).join('')}</div>`;
+    const mx = Math.max(1, ...ms.map(m => Math.max(m.entradas, m.saidas))), h = v => v / mx * 100;
+    const col = (k, real, prev) => `<i class="col">${prev ? `<i class="${k} listra" style="height:${h(prev)}%"></i>` : ''}${real ? `<i class="${k}" style="height:${h(real)}%"></i>` : ''}</i>`;
+    return `<div class="meses">${ms.map(m => `<button type="button" data-ym="${m.ym}" ${m.ym === atual ? 'aria-current="true"' : ''} aria-label="${esc(m.nome)}: receitas ${brl(m.entradas)}, despesas ${brl(m.saidas)}${m.aReceber || m.aPagar ? ', sendo agendados ' + brl(m.aReceber) + ' a receber e ' + brl(m.aPagar) + ' a pagar' : ''}"><span class="colunas">${col('rec', m.real.entradas, m.aReceber)}${col('des', m.real.saidas, m.aPagar)}</span><span>${esc(m.curto)}</span></button>`).join('')}</div>`;
   }
-  raiz.Graficos = { composicao, cor, linha, ligarLinha, meses, esc };
+
+  // Calendário do mês: ponto verde a receber, ponto laranja a pagar.
+  function calendario(ym, porDia, hoje, sel) {
+    const [a, m] = ym.split('-').map(Number), vazios = new Date(a, m - 1, 1).getDay(), n = new Date(a, m, 0).getDate(), c = [];
+    for (let i = 0; i < vazios; i++) c.push('<span></span>');
+    for (let d = 1; d <= n; d++) {
+      const x = ym + '-' + String(d).padStart(2, '0'), L = porDia[x] || [], rec = L.filter(l => l.tipo === 'receita').length, des = L.length - rec;
+      c.push(`<button type="button" data-dia="${x}" class="${x === hoje ? 'hoje' : ''}" aria-pressed="${x === sel}" aria-label="Dia ${d}${des ? ', ' + des + ' a pagar' : ''}${rec ? ', ' + rec + ' a receber' : ''}">${d}<span class="pontos">${rec ? '<i class="rec"></i>' : ''}${des ? '<i class="des"></i>' : ''}</span></button>`);
+    }
+    return `<div class="calendario"><div class="semana" aria-hidden="true">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</div><div class="dias">${c.join('')}</div></div>`;
+  }
+  raiz.Graficos = { composicao, cor, linha, ligarLinha, meses, calendario, esc };
 })(this);
