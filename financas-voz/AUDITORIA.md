@@ -15,12 +15,13 @@ Uma versão só sai se todos os itens passarem. A lista é fixa: auditar é roda
 | Tela | Toques e falas ao acaso não quebram a tela, nem em 330 px, nem no modo escuro | navegador automático |
 | Instalador | Mesma chave das versões anteriores, sem permissão de internet, abre no Android | `apksigner` e emulador |
 | Loja | O pacote `.aab` é válido e gera um instalador com o mesmo conteúdo do `.apk` | `bundletool` |
-| Android 16 | Abre, e o gesto de voltar sai do aplicativo sem travar | emulador |
+| Android 16 | Abre, e o gesto de voltar sai do aplicativo sem travar | gesto: emulador; abertura: só em celular de verdade, porque o emulador sem aceleração derruba qualquer aplicativo com página (conferido com um aplicativo mínimo) |
 
 A varredura também é conferida: ela tem de reprovar a versão 2.3, que tem defeitos conhecidos.
 
 ## Só dá para conferir em um celular de verdade
 
+- [ ] Abre e mostra os dados no Android 16
 - [ ] Digital na abertura
 - [ ] Gesto de voltar: fecha o cartão aberto, volta para Início e só depois sai
 - [ ] Microfone: atalho "Falar gasto" e o ajuste "Abrir o app já ouvindo"
