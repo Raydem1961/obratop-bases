@@ -24,4 +24,4 @@ Os dados ficam em um arquivo privado do aplicativo. O backup do Android pode inc
 
 Testes: `node --test testes/testes.js` e `node testes/varredura.js`. Os critérios para liberar uma versão estão em `AUDITORIA.md`.
 
-Gerar o instalador: `./gerar.sh`, com `ANDROID_HOME`, `FINANCAS_CHAVE` (arquivo .jks) e `FINANCAS_SENHA` definidos. Nunca coloque a chave neste repositório, que é público. Para atualizar sem perder dados, use sempre a mesma chave e aumente `VERSAO` no script.
+Gerar o instalador: `./gerar.sh`, com `ANDROID_HOME`, `FINANCAS_CHAVE` (arquivo .jks) e `FINANCAS_SENHA` definidos. Nunca coloque a chave neste repositório, que é público. Para atualizar sem perder dados, use sempre a mesma chave e aumente `VERSAO` no script. Com `BUNDLETOOL` apontando para o `bundletool.jar`, sai também o pacote da Google Play (`.aab`). Textos, imagens e política de privacidade da loja estão em `loja/`.

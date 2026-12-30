@@ -38,6 +38,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -97,6 +98,8 @@ public class MainActivity extends Activity {
             });
         }
         setContentView(raiz);
+        // Do Android 13 em diante o gesto de voltar chega por aqui; no 16, onBackPressed nem é mais chamado.
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::voltar);
         if (estado == null) verAtalho(getIntent());
         else ouvirAoAbrir = estado.getBoolean("ouvir"); // a tela foi recriada antes de atender o atalho
         publicarAtalho();
@@ -204,6 +207,11 @@ public class MainActivity extends Activity {
         String nome = p.getString("nome", "");
         voz.setLanguage(new Locale("pt", "BR")); // volta à voz padrão; a escolhida, se ainda existir, entra em seguida
         try {
+            // Se a voz padrão depender da internet, usa uma que fala no próprio celular: os valores não saem dele.
+            Voice padrao = voz.getVoice();
+            Set<String> locais = vozesDe(voz);
+            if (padrao != null && padrao.isNetworkConnectionRequired() && !locais.isEmpty())
+                for (Voice x : voz.getVoices()) if (locais.iterator().next().equals(x.getName())) voz.setVoice(x);
             if (!nome.isEmpty() && vozesDe(voz).contains(nome)) for (Voice x : voz.getVoices()) if (nome.equals(x.getName())) voz.setVoice(x);
         } catch (RuntimeException e) {
             // segue com a voz padrão
@@ -669,9 +677,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
+    public void onBackPressed() { voltar(); }
+
+    private void voltar() {
         if (web == null) return;
         if (bloqueado) { moveTaskToBack(true); return; }
+        if (!paginaPronta) { finish(); return; } // a tela ainda não responde: sair não pode depender dela
         web.evaluateJavascript("Voz.voltar()", r -> { if (!"true".equals(r)) finish(); });
     }
 
