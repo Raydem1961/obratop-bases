@@ -149,7 +149,8 @@ main > .troca { background: var(--trilho); margin-bottom: 10px; }
 .item > div { min-width: 0; overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 .chips button { background: var(--papel); padding: 0 16px; border-radius: 24px; }
-.chips button[aria-pressed=true] { background: var(--voz); color: var(--voz-tinta); font-weight: 600; }
+.cartao .chips button { background: var(--trilho); }
+.chips button[aria-pressed=true], .cartao .chips button[aria-pressed=true] { background: var(--voz); color: var(--voz-tinta); font-weight: 600; }
 .frase { display: block; padding: 11px 0; border-top: 1px solid var(--linha); } .frase:first-child { border-top: 0; }
 .acoes { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .acoes button { background: var(--papel); padding: 12px 16px; border-radius: 16px; }

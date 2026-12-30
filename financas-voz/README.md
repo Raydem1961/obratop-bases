@@ -18,8 +18,10 @@ Uma meta é uma parte da poupança com nome, valor e, se a pessoa quiser, prazo.
 
 No começo do mês aparece o resumo do mês anterior. Uma vez por mês o aplicativo lembra de salvar uma cópia de segurança, e avisa quando uma categoria passa do que a pessoa costuma gastar.
 
+A voz das respostas pode ser trocada em Ajuda, com velocidade e tom. Só aparecem as vozes que funcionam sem internet, para que os valores falados não saiam do celular; a voz padrão é a que a pessoa escolheu no Android.
+
 Os dados ficam em um arquivo privado do aplicativo. O backup do Android pode incluir esse arquivo na conta Google da pessoa, se estiver ligado no celular. O aplicativo não tem permissão de internet, mas o reconhecimento de voz do celular pode processar o áudio nos servidores do fornecedor.
 
-Testes: `node --test testes/testes.js`
+Testes: `node --test testes/testes.js` e `node testes/varredura.js`. Os critérios para liberar uma versão estão em `AUDITORIA.md`.
 
 Gerar o instalador: `./gerar.sh`, com `ANDROID_HOME`, `FINANCAS_CHAVE` (arquivo .jks) e `FINANCAS_SENHA` definidos. Nunca coloque a chave neste repositório, que é público. Para atualizar sem perder dados, use sempre a mesma chave e aumente `VERSAO` no script.

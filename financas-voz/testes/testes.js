@@ -112,8 +112,8 @@ t('contas atrasadas, vencendo e previsão', () => {
   a.equal(s.a.previsao(), -8000); a.deepEqual(s.a.alertas().map(x => x.chave), ['inicialPrev', 'vence', 'previsao']);
   const dep = new Assistente(JSON.parse(JSON.stringify(s.a.d)), () => true, () => new Date(2026, 11, 28)); a.equal(dep.alertas()[0].chave, 'atrasada');
 });
-t('boas-vindas', () => {
-  for (const [h, e] of [[4, 'Boa noite'], [5, 'Bom dia'], [12, 'Boa tarde'], [18, 'Boa noite']]) { const x = new Assistente(null, () => true, () => new Date(2026, 11, 23, h)); x.d.nome = 'Ana'; a.equal(x.boasVindas(), e + ', Ana, seja bem-vindo!'); }
+t('saudação pela hora', () => {
+  for (const [h, e] of [[4, 'Boa noite'], [5, 'Bom dia'], [12, 'Boa tarde'], [18, 'Boa noite']]) { const x = new Assistente(null, () => true, () => new Date(2026, 11, 23, h)); a.equal(x.saudacao(), e); }
 });
 const lanc = f => { const r = I.interpretar(f, HOJE); a.ok(r.lanc, f + ' => ' + r.acao); return r.lanc; };
 t('agendamentos falados', () => {
@@ -344,4 +344,74 @@ t('perguntas: dias da semana e formas soltas', () => {
   for (const [f, re] of [['quanto gastei no fim de semana', /R\$ 30,00 no fim de semana do dia 19/], ['quanto gastei de segunda a sexta', /R\$ 40,00 de segunda a sexta, a partir do dia 21/], ['quanto gastei na segunda', /R\$ 40,00 na segunda, dia 21/], ['quanto gastei na sexta-feira', /R\$ 80,00 na sexta, dia 18/], ['quanto gastei com mercado no sábado', /R\$ 10,00 com mercado no sábado, dia 19/],
     ['gastei mais do que recebi', /entrou R\$ 0,00 e saiu R\$ 150,00/], ['gastei muito esse mês', /você gastou R\$ 150,00/], ['como foi meu mês', /saiu R\$ 150,00/], ['quanto gastei esta semana', /R\$ 40,00 nesta semana/]]) { a.match(s.f(f).fala, re, f); a.equal(s.a.pend, null, f); }
   a.ok(s.f('backup').copia); a.match(s.f('gastei muito dinheiro na festa').fala, /valor/);
+});
+
+// ---------- auditoria da versão 2.4 ----------
+const test = t, assert = a;
+const em = (dt, fs = []) => { let h = dt; const a = new Assistente(null, () => a.ok !== false, () => h); a.vai = x => { h = x; a.gerarFixas(); }; a.diz = (...L) => L.map(x => a.ouvir(x).fala).pop(); a.diz(...fs); return a; };
+const DEZ10 = new Date(2026, 11, 10, 10), CARTAO = ['meu cartão fecha dia 25 e vence dia 5', 'sim'];
+
+test('encerrar ou mudar assinatura no cartão não mexe na compra já feita', () => {
+  const a = em(DEZ10, [...CARTAO, 'Netflix 40 todo dia 10 no cartão', 'sim', 'mudar a conta fixa netflix para 60', 'sim']);
+  assert.deepEqual(a.d.lancamentos.map(l => l.valor), [4000, 6000]);
+  a.diz('apagar conta fixa netflix', 'sim');
+  assert.deepEqual(a.d.lancamentos.map(l => l.compra), ['2026-12-10']);
+});
+test('conta que se repete com fim continua editável depois de toda agendada', () => {
+  const a = em(DEZ10, ['curso de 200 todo dia 15 por 2 meses', 'sim', 'mudar a conta fixa curso para 100', 'sim']);
+  assert.deepEqual(a.d.lancamentos.map(l => l.valor), [10000, 10000]);
+  a.diz('apagar conta fixa curso', 'sim'); assert.equal(a.d.lancamentos.length, 0);
+});
+test('cópia antiga restaurada e desfazer trazem os dados até hoje', () => {
+  const velho = em(new Date(2026, 5, 10), ['aluguel de 1500 todo dia 5 no débito automático', 'sim']), a = em(DEZ10);
+  a.proporRestauracao(JSON.stringify(velho.d)); a.diz('sim');
+  assert.equal(a.saldo(), -900000);
+  const b = em(new Date(2026, 10, 28), ['aluguel de 1500 todo dia 5 no débito automático', 'sim', 'gastei 10 no café', 'sim']);
+  b.vai(new Date(2027, 1, 8)); b.diz('desfazer', 'sim'); assert.equal(b.saldo(), -450000);
+});
+test('cópia adulterada é recusada sem tocar nos dados', () => {
+  const o = em(DEZ10, ['aluguel de 1500 todo dia 5', 'sim', 'gastei 45 no mercado', 'sim']).d, a = em(DEZ10, ['gastei 10 no café', 'sim']);
+  const muda = f => { const x = JSON.parse(JSON.stringify(o)); f(x); return JSON.stringify(x); };
+  for (const f of [x => { x.lancamentos[0].data = '2026-99-99'; }, x => { x.lancamentos[0].data = '2026-02-31'; }, x => { x.lancamentos[0].parcela = '<img src=x>'; }, x => { x.lancamentos[0].valor = 9e15; },
+    x => { x.fixas[0].proximo = '0001-01-01'; }, x => { x.fixas[0].dia = 99; }, x => { x.lancamentos[1].id = x.lancamentos[0].id; }]) {
+    assert.match(a.proporRestauracao(muda(f)).fala, /não é uma cópia/); assert.equal(a.pend, null);
+  }
+  a.proporRestauracao(muda(x => { x.seq = 1; })); a.diz('sim', 'gastei 5 no pão', 'sim');
+  const ids = a.d.lancamentos.concat(a.d.fixas).map(l => l.id); assert.equal(new Set(ids).size, ids.length);
+});
+test('falha no meio de uma gravação devolve tudo como estava', () => {
+  const a = em(DEZ10, ['gastei 45 no mercado', 'sim']);
+  a.pend = { fazer() { a.d.base = 99; throw new Error('x'); } }; assert.match(a.diz('sim'), /Nada foi alterado/); assert.equal(a.d.base, 0);
+  a.diz('apagar o último'); a.ok = false; a.digitarNome('Ana'); a.ok = true; assert.equal(a.pend, null);
+});
+test('procura por palavra inteira', () => {
+  const a = em(DEZ10, ['conta de gasolina de 200 vence dia 20', 'sim', 'gastei 70 de gasolina', 'sim', 'não', 'gastei 30 na pizza', 'sim', 'gastei 25 na padaria', 'sim', 'comprei uma tv de 900', 'sim']);
+  assert.match(a.diz('paguei 90 de gás'), /Despesa de R\$ 90,00, Gás/); a.descartar();
+  assert.match(a.diz('quanto gastei com gás'), /R\$ 0,00 com gás/);
+  assert.match(a.diz('quanto gastei com comida'), /R\$ 55,00 com Alimentação/);
+  assert.match(a.diz('quanto gastei com padarias'), /R\$ 25,00/);
+  assert.match(a.diz('mudar o pagamento da tv para débito'), /Em Tv/); // nome de duas letras
+});
+test('fatura vencida só com estorno passa o crédito para a próxima', () => {
+  const a = em(DEZ10, [...CARTAO, 'estorno de 50 reais da loja no crédito', 'sim']); a.vai(new Date(2027, 0, 20));
+  a.diz('gastei 80 na loja no crédito', 'sim'); assert.equal(a.faturas()[0].total, 3000); assert.equal(a.saldo(), 0);
+});
+test('frases que eram entendidas errado', () => {
+  const a = em(DEZ10, ['recebi 4000 de salário', 'sim', 'recebi 300 da Maria', 'sim', 'conta de luz de 150 vence dia 10 de janeiro', 'sim']);
+  for (const [f, re] of [['não gastei nada hoje', /não gravei nada/], ['gastei um milhão de reais na casa', /1\.000\.000,00, Casa/], ['recebi 2 milhões e 500 mil da venda', /2\.500\.000,00/],
+    ['peguei 300 reais emprestado do João', /^Receita de R\$ 300/], ['fiz um pix de 150 para o João', /150,00, João,.*Pix/], ['quanto recebi da Maria', /R\$ 300,00 de maria/],
+    ['quando vence a luz', /Luz: R\$ 150,00, vence 10 de janeiro/], ['quanto é o aluguel', /Não achei/], ['quanto vou pagar em janeiro', /^Em janeiro, uma conta.*150,00/], ['quanto vou pagar em fevereiro', /não tem contas/],
+    ['quanto vou gastar este mês', /Neste mês já saiu/], ['zerar meu saldo', /para R\$ 0,00/], ['meu saldo é zero', /para R\$ 0,00/], ['gastei 100 reais segunda', /7 de dezembro/],
+    ['gastei 100 reais na segunda parcela da tv', /Segunda parcela da tv,.*hoje/], ['gastei 0 reais no mercado', /valor de Mercado\?/], ['quanto gastei com conta de luz', /com luz/], ['mudar a voz do aplicativo', /Escolha a voz/]]) {
+    assert.match(a.diz(f), re, f); if (a.pend) a.descartar();
+  }
+});
+test('adiar é sempre para depois', () => {
+  const a = em(new Date(2026, 11, 20, 10), ['conta de luz de 150 vence dia 28', 'sim']);
+  assert.match(a.diz('adiar a luz para dia 20'), /para 20 de janeiro/); a.descartar();
+  assert.match(a.diz('adiar a luz para dia 30'), /para 30 de dezembro/); a.descartar();
+  assert.match(a.diz('antecipar a luz para dia 22'), /para 22 de dezembro/);
+});
+test('débito automático que vence hoje já sai do saldo', () => {
+  const a = em(DEZ10, ['pagar luz de 100 hoje no débito automático', 'sim']); assert.equal(a.saldo(), -10000); a.gerarFixas(); assert.equal(a.saldo(), -10000);
 });

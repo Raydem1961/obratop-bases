@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
@@ -22,6 +23,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.util.AtomicFile;
 import android.view.Gravity;
 import android.view.View;
@@ -37,6 +39,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -49,6 +53,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 
 /** Mostra a tela (assets/index.html) e oferece a ela voz, fala e gravação no aparelho. */
 public class MainActivity extends Activity {
@@ -61,12 +67,12 @@ public class MainActivity extends Activity {
     private WebView web;
     private LinearLayout trava;
     private TextView avisoTrava;
-    private boolean bloqueado, pedindo, pedirAoVoltar, paginaPronta, saudar, ouvirAoAbrir, naFrente, retentou, ouvidoPronto;
+    private boolean bloqueado, pedindo, pedirAoVoltar, paginaPronta, saudar, ouvirAoAbrir, naFrente, retentou, ouvidoPronto, trocouVozes;
     private long saiuEm;
-    private String copiaEmEspera;
+    private String copiaEmEspera, recado;
     private SpeechRecognizer ouvido;
-    private TextToSpeech voz;
-    private boolean vozPronta, vozFalhou;
+    private volatile TextToSpeech voz;
+    private volatile boolean vozPronta, vozFalhou;
     private String falaPendente;
     private int sequencia;
     private String conteudoExportar;
@@ -107,8 +113,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String url) {
-                paginaPronta = true;
-                cumprimentar();
+                paginaFicouPronta();
             }
 
             @Override
@@ -126,16 +131,45 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Ponte(), "Android");
         web.loadUrl("file:///android_asset/index.html");
 
-        voz = new TextToSpeech(this, st -> runOnUiThread(() -> {
-            if (voz == null) return;
-            if (st == TextToSpeech.SUCCESS && voz.setLanguage(new Locale("pt", "BR")) >= TextToSpeech.LANG_AVAILABLE) vozPronta = true;
-            else vozFalhou = true;
+        iniciarVoz();
+    }
+
+    /** A própria página avisa que terminou de montar; onPageFinished fica de reserva, porque às vezes demora ou não vem. */
+    private void paginaFicouPronta() {
+        if (web == null) return;
+        paginaPronta = true;
+        if (recado != null && !bloqueado) {
+            String r = recado;
+            recado = null;
+            js(r);
+        }
+        cumprimentar();
+    }
+
+    /** Para o que não pode se perder se a tela foi recriada enquanto a pessoa escolhia um arquivo. */
+    private void entregar(String codigo) {
+        if (paginaPronta && !bloqueado) js(codigo); else recado = codigo;
+    }
+
+    // ---------- voz do aplicativo ----------
+    private void iniciarVoz() {
+        vozPronta = false;
+        vozFalhou = false;
+        TextToSpeech[] esta = new TextToSpeech[1];
+        esta[0] = new TextToSpeech(this, st -> getMainExecutor().execute(() -> { // pela fila: a falha pode vir antes de a linha abaixo guardar a voz
+            if (voz == null || voz != esta[0]) return;
+            if (st == TextToSpeech.SUCCESS && voz.setLanguage(new Locale("pt", "BR")) >= TextToSpeech.LANG_AVAILABLE) {
+                aplicarVoz();
+                vozPronta = true;
+            } else vozFalhou = true;
+            js("window.Voz&&Voz.vozes()");
             if (falaPendente != null) {
                 String t = falaPendente;
                 falaPendente = null;
                 falar(t);
             }
         }));
+        voz = esta[0];
         voz.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) { }
             @Override public void onDone(String id) { fim(id); }
@@ -144,6 +178,38 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { if (id.equals("f" + sequencia)) js("Voz.falou()"); });
             }
         });
+    }
+
+    private SharedPreferences ajustes() { return getSharedPreferences("voz", MODE_PRIVATE); }
+
+    /** Nomes das vozes em português do Brasil que funcionam sem internet: assim os valores falados não saem do celular. */
+    private static Set<String> vozesDe(TextToSpeech v) {
+        Set<String> r = new TreeSet<>();
+        try {
+            Set<Voice> todas = v == null ? null : v.getVoices();
+            if (todas != null) for (Voice x : todas) {
+                Locale l = x == null ? null : x.getLocale();
+                if (l == null || x.isNetworkConnectionRequired() || !l.getLanguage().matches("pt|por") || !l.getCountry().matches("BR|BRA")) continue;
+                if (x.getFeatures() != null && x.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                if (!x.getName().endsWith("-language")) r.add(x.getName()); // "-language" repete a voz padrão
+            }
+        } catch (RuntimeException e) {
+            // alguns serviços de voz não informam a lista; fica só a voz padrão
+        }
+        return r;
+    }
+
+    private void aplicarVoz() {
+        SharedPreferences p = ajustes();
+        String nome = p.getString("nome", "");
+        voz.setLanguage(new Locale("pt", "BR")); // volta à voz padrão; a escolhida, se ainda existir, entra em seguida
+        try {
+            if (!nome.isEmpty() && vozesDe(voz).contains(nome)) for (Voice x : voz.getVoices()) if (nome.equals(x.getName())) voz.setVoice(x);
+        } catch (RuntimeException e) {
+            // segue com a voz padrão
+        }
+        voz.setSpeechRate(p.getFloat("ritmo", 1f));
+        voz.setPitch(p.getFloat("tom", 1f));
     }
 
     private void js(String codigo) {
@@ -204,10 +270,10 @@ public class MainActivity extends Activity {
         if (copiaEmEspera != null) {
             String c = copiaEmEspera;
             copiaEmEspera = null;
-            js(c);
+            entregar(c);
         } else {
             saudar = true;
-            cumprimentar();
+            if (paginaPronta) paginaFicouPronta();
         }
     }
 
@@ -332,7 +398,7 @@ public class MainActivity extends Activity {
 
     // ---------- fala ----------
     private void falar(String t) {
-        if (bloqueado) return;
+        if (bloqueado || web == null || voz == null) return;
         if (vozFalhou) { js("Voz.falou()"); return; }
         if (!vozPronta) { falaPendente = t; return; }
         sequencia++;
@@ -342,6 +408,7 @@ public class MainActivity extends Activity {
 
     /** Algumas vozes não avisam que terminaram. Quando o silêncio se confirma, segue como se tivessem avisado; a tela ignora o aviso repetido. */
     private void vigiarFala(int seq, int quieta) {
+        if (web == null) return;
         web.postDelayed(() -> {
             if (web == null || voz == null || seq != sequencia) return;
             int q = voz.isSpeaking() ? 0 : quieta + 1;
@@ -362,7 +429,7 @@ public class MainActivity extends Activity {
     }
 
     private void iniciarEscuta() {
-        if (bloqueado) return;
+        if (bloqueado || web == null) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PEDE_MICROFONE);
             return;
@@ -468,7 +535,7 @@ public class MainActivity extends Activity {
             String c = conteudoExportar;
             conteudoExportar = null;
             if (u == null) return;
-            if (c == null) { js("Voz.aviso('Não consegui salvar o arquivo. Tente de novo.')"); return; }
+            if (c == null) { entregar("Voz.aviso('Não consegui salvar o arquivo. Tente de novo.')"); return; }
             try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
                 if (o == null) throw new IOException("sem acesso");
                 o.write(c.getBytes(StandardCharsets.UTF_8));
@@ -494,6 +561,33 @@ public class MainActivity extends Activity {
 
     /** Funções que a tela pode chamar. */
     private class Ponte {
+        @JavascriptInterface public void pronta() { runOnUiThread(MainActivity.this::paginaFicouPronta); }
+        /** { pronta, falhou, atual, ritmo, tom, lista: [nomes] } */
+        @JavascriptInterface public String vozes() {
+            SharedPreferences p = ajustes();
+            try {
+                return new JSONObject().put("pronta", vozPronta).put("falhou", vozFalhou).put("atual", p.getString("nome", ""))
+                        .put("ritmo", (double) p.getFloat("ritmo", 1f)).put("tom", (double) p.getFloat("tom", 1f))
+                        .put("lista", new JSONArray(vozPronta ? vozesDe(voz) : new TreeSet<String>())).toString();
+            } catch (JSONException e) {
+                return "";
+            }
+        }
+        @JavascriptInterface public void usarVoz(String nome, float ritmo, float tom) {
+            ajustes().edit().putString("nome", nome).putFloat("ritmo", Math.max(0.5f, Math.min(2f, ritmo))).putFloat("tom", Math.max(0.5f, Math.min(2f, tom))).apply();
+            runOnUiThread(() -> { if (voz != null && vozPronta) aplicarVoz(); });
+        }
+        /** Abre a tela do Android em que se baixam vozes e se escolhe entre Google e Samsung. */
+        @JavascriptInterface public void maisVozes() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
+                    trocouVozes = true;
+                } catch (RuntimeException e) {
+                    js("Voz.aviso('Abra as Configurações do celular e procure por conversão de texto em voz.')");
+                }
+            });
+        }
         @JavascriptInterface public String carregar() {
             AtomicFile f = arquivo();
             if (!f.getBaseFile().exists() && !new File(getFilesDir(), "financas.json.bak").exists()) return "";
@@ -566,6 +660,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onRestart() {
         super.onRestart();
+        if (trocouVozes) { // o serviço de voz pode ter mudado: começa de novo com ele
+            trocouVozes = false;
+            if (voz != null) voz.shutdown();
+            iniciarVoz();
+        }
         js("Voz.volta()");
     }
 
